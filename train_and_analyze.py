@@ -1,0 +1,236 @@
+
+import sys, os
+import argparse
+import numpy as np
+import tensorflow as tf
+import tensorflow_probability as tfp
+import vaemolsim
+import tf_data_io
+from prep_inputs import get_h_bond_info
+
+
+# Map to inputs for building models for each CG bead type to decode
+# First specify distributions to use for decoded DOFs (order matters!)
+# Note constraints on bonds involving hydrogens when using BAT coordinates (so fewer DOFs)
+# Next specify domains to transform from and to for flows
+# Then specify embedding dimensions (bigger for backbone, or where have more heavy atoms)
+# 
+# Really should think of way to get all of this from a topology (or BAT object) in an automated way
+# Generally, need class to keep track of translational and rotational reference frames compared to global,
+# mapping between XYZ and BAT coordinates, and topology within a molecule
+# Will need all of this for decoding
+bead_dists = {'BB_c_XYZ': [tfp.distributions.Normal]*7*3,
+              'BB_c_BAT': [tfp.distributions.Normal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.Normal]*(3 + 2 + 4) + [tfp.distributions.VonMises]*4,
+              'SC1_XYZ': [tfp.distributions.Normal]*6*3,
+              'SC1_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+              'SC2_XYZ': [tfp.distributions.Normal]*4*3,
+              'SC2_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'SC3_XYZ': [tfp.distributions.Normal]*4*3,
+              'SC3_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'BB_n_XYZ': [tfp.distributions.Normal]*8*3,
+              'BB_n_BAT': [tfp.distributions.Normal]*(4 + 8) + [tfp.distributions.VonMises]*8,
+            }
+bead_flow_domains = {'BB_c_XYZ': ( [[-10.0, 10.0]]*7*3,
+                                   [[-10.0, 10.0]]*7*3 ),
+                     'BB_c_BAT': ( [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, 1.0], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 2 + 4) + [[-np.pi, np.pi]]*4,
+                                   [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, np.pi], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 2 + 4) + [[-np.pi, np.pi]]*4 ),
+                     'SC1_XYZ': ( [[-10.0, 10.0]]*6*3,
+                                  [[-10.0, 10.0]]*6*3 ),
+                     'SC1_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
+                                  [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
+                     'SC2_XYZ': ( [[-10.0, 10.0]]*4*3,
+                                  [[-10.0, 10.0]]*4*3 ),
+                     'SC2_BAT': ( [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4,
+                                  [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4 ),
+                     'SC3_XYZ': ( [[-10.0, 10.0]]*4*3,
+                                  [[-10.0, 10.0]]*4*3 ),
+                     'SC3_BAT': ( [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4,
+                                  [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4 ),
+                     'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
+                                   [[-10.0, 10.0]]*8*3 ),
+                     'BB_n_BAT': ( [[0.0, 5.0]]*(4 + 8) + [[-np.pi, np.pi]]*8,
+                                   [[0.0, 5.0]]*(4 + 8) + [[-np.pi, np.pi]]*8 ),
+            }
+bead_embed = {'BB_c_XYZ': 20,
+              'BB_c_BAT': 20,
+              'SC1_XYZ': 15,
+              'SC1_BAT': 15,
+              'SC2_XYZ': 10,
+              'SC2_BAT': 10,
+              'SC3_XYZ': 10,
+              'SC3_BAT': 10,
+              'BB_n_XYZ': 20,
+              'BB_n_BAT': 20,
+            }
+
+
+def build_model(dists, flow_domains, embed_dim, cutoff=10.0, num_particles=150, hidden_dim=100):
+    """
+    Defines the model that will be used for decoding
+    """
+    # Define distance-based embedding
+    # For masking by distance, no need to include periodic boundary conditions
+    # Have already aligned CG structure with a reference and centered in box with other atoms around
+    mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles) 
+    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=embed_dim)
+    mask_and_embed = vaemolsim.mappings.LocalParticleDescriptors(mask_dist, particle_embed)
+
+    # Define distribution (and mapping to it)
+    latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
+    pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
+    post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
+    flow = vaemolsim.flows.RQSSplineMAF(num_blocks=3, # Three RQS flows, middle with "random" ordering
+                                        order_seed=42, # Setting seed makes order deterministic (so can load weights)
+                                        rqs_params={'bin_range': [0, 1], # Mapping to and from this with transforms
+                                                    'num_bins': 20,
+                                                    'hidden_dim': hidden_dim,
+                                                    'conditional': True,
+                                                    'conditional_event_shape': embed_dim},
+                                        batch_norm=False, # Batch norm messes with fixed domain for periodic flows
+                                        before_flow_transform=pre_transform,
+                                        after_flow_transform=post_transform,
+                                       )
+    decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
+    _ = decoder_dist.flow(tf.ones([1, latent_dist.num_dofs]),
+                          conditional_input=tf.ones([1, embed_dim])
+                         ) # Build flow
+    map_embed_to_dist = vaemolsim.mappings.FCDeepNN(decoder_dist.params_size(),
+                                                    hidden_dim=hidden_dim,
+                                                    batch_norm=False, # Not deep enough to benefit
+                                                   )
+    decoder = vaemolsim.models.MappingToDistribution(decoder_dist, mapping=map_embed_to_dist, name='decoder')
+
+    # Finish full model
+    model = vaemolsim.models.BackmappingOnly(mask_and_embed, decoder)
+    return model
+
+
+def train_model(arg_list):
+    """
+    Creates and trains a model for a single CG bead in an FF molecule.
+    """
+    # Load in arguments
+    parser = argparse.ArgumentParser(prog='train_and_analyze.train_model',
+                                     description='Trains a decoding model based for a specified CG bead in FF',
+                                     )
+    parser.add_argument('bead_type', help='bead type can be BB_c, SC1, SC2, SC3, or BB_n')
+    parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
+    parser.add_argument('--data', nargs='+', help='files containing training data')
+
+    args = parser.parse_args(arg_list)
+
+    if args.bead_type not in ['BB_c', 'SC1', 'SC2', 'SC3', 'BB_n']:
+        raise ValueError('bead_type must be BB_c, SC1, SC2, SC3, BB_n, but was %s'%args.bead_type)
+
+    if args.coord_system not in ['XYZ', 'BAT']:
+        raise ValueError('coord_system must be XYZ or BAT, but was %s'%args.coord_system)
+
+    # Read in data, randomly splitting based on .tfrecord files
+    # Means will not be exactly 90/10, but will be close-ish
+    train_files = []
+    val_files = []
+    for i, f in enumerate(args.data):
+        if i % 10 == 0:
+            val_files.append(f)
+        else:
+            train_files.append(f)
+    train_dset = tf_data_io.read_dataset(train_files, 37)
+    val_dset = tf_data_io.read_dataset(val_files, 37)
+
+    # Should shuffle and batch training dataset (also set up prefetching)
+    # For validation, just batch and prefetch
+    train_dset = train_dset.shuffle(20).ragged_batch(2, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
+    val_dset = val_dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
+
+    bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
+    model = build_model(bead_dists[bead_spec],
+                        bead_flow_domains[bead_spec],
+                        bead_embed[bead_spec],
+                       )
+
+    # Set optimizer and compile
+    model.compile(tf.keras.optimizers.Adam(),
+                  loss=vaemolsim.losses.LogProbLoss(),
+                 )
+
+    # Any callbacks needed?
+    callback_list = [tf.keras.callbacks.ModelCheckpoint(os.path.join('%s_decoder'%bead_spec, '%s_weights.ckpt'%bead_spec),
+                                                        monitor='val_loss',
+                                                        mode='min',
+                                                        save_best_only=True, 
+                                                        save_weights_only=True
+                                                       ),
+                     tf.keras.callbacks.TerminateOnNaN(),
+                    ]
+
+    # Fit the model
+    history = model.fit(train_dset, epochs=2, validation_data=val_dset, verbose=2, callbacks=callback_list)
+
+    print(model.summary())
+
+    # Save history
+    np.savez(os.path.join('%s_history.npz'%bead_spec), **history.history)
+
+
+def analyze_single_model(arg_list):
+    """
+    Analyzes model for a single CG bead in an FF molecule.
+    """
+    # Load in arguments
+    parser = argparse.ArgumentParser(prog='train_and_analyze.analyze_single_model',
+                                     description='Trains a decoding model based for a specified CG bead in FF',
+                                     )
+    parser.add_argument('bead_type', help='bead type can be BB_c, SC1, SC2, SC3, or BB_n')
+    parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
+    parser.add_argument('--model_ckpt', '-m', help='where model checkpoint is saved - should end in .ckpt')
+    parser.add_argument('--data', nargs='+', help='files containing training data')
+
+    args = parser.parse_args(arg_list)
+
+    # Read in data
+    dset = tf_data_io.read_dataset(args.data, 37)
+    dset = dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
+
+    # Create a model
+    bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
+    model = build_model(bead_dists[bead_spec],
+                        bead_flow_domains[bead_spec],
+                        bead_embed[bead_spec],
+                       )
+
+    # Compile and pass data to build
+    model.compile(tf.keras.optimizers.Adam(),
+                  loss=vaemolsim.losses.LogProbLoss(),
+                 )
+    build_data = next(iter(dset))[0]
+    _ = model(build_data)
+
+    # Load weights
+    model.load_weights(args.model_ckpt).expect_partial()
+
+    # Predict for full dataset
+    # Means will pass in inputs to create probability distributions, then draw an AA sample
+    # (in the specified coordinate system)
+    samples = model.predict(dset, verbose=2)
+
+    # Extract only targets for comparison
+    targets = []
+    for (inputs, target) in iter(dset):
+        targets.append(target.numpy())
+    targets = np.vstack(targets)
+
+    # Save samples and targets in npz format
+    np.savez('%s_samples_targets.npz'%bead_spec,
+             samples=samples,
+             targets=targets,
+            )
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'train':
+        train_model(sys.argv[2:])
+    elif sys.argv[1] == 'analyze_single':
+        analyze_single_model(sys.argv[2:])
+    else:
+        print("Argumnent \'%s\' not recognized. For the first argument, supply either \'train\' or \'analyze_single\'."%sys.argv[1])
+

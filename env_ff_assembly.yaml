@@ -1,0 +1,27 @@
+name: ff_assembly
+
+channels:
+  - conda-forge
+
+dependencies:
+  - python<=3.11
+  - numpy
+  - scipy
+  - matplotlib
+  - netcdf4
+  - jupyter
+  - jupyterlab
+  - ipykernel
+  - ipywidgets=7
+  - nglview
+  - parmed
+  - mdanalysis
+  - mdtraj
+  - mbuild
+  - pdbfixer
+  - openmm
+  - pip
+  - pip:
+      - tensorflow<=2.15
+      - tensorflow-probability<=0.23
+      - geometric-algebra-attention
