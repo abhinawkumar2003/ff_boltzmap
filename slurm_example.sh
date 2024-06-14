@@ -40,7 +40,7 @@ python ${BASE_DIR}/prep_inputs.py ../inputs/box_FF_N120_dens50.0.pdb ../inputs/t
 unset LD_LIBRARY_PATH
 
 # Copy outputs back to submission directory, then clean up
-cp * $SLURM_SUBMIT_DIR
+cp -r * $SLURM_SUBMIT_DIR
 cd ../
 rm -r output inputs
 
