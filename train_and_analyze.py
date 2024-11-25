@@ -63,41 +63,54 @@ bead_embed = {'BB_c_XYZ': 50,
               'BB_n_BAT': 50,
             }
 
-
-def build_model(dists, flow_domains, embed_dim, cutoff=10.0, num_particles=150, hidden_dim=100):
+def build_model(dists, flow_domains, bead_spec, embed_dim, cutoff=10.0, num_particles=150, hidden_dim=100):
     """
-    Defines the model that will be used for decoding
+    Defines the model that will be used for decoding with bijectors instead of normalizing flow.
+
+    Parameters:
+    -----------
+    dists : list
+        List of base distributions that are used for decoding.
+    embed_dim : int
+        Dimensionality of the embedding space.
+    cutoff : float, optional
+        Cutoff distance for neighbor selection (default is 10.0).
+    num_particles : int, optional
+        Number of particles in the system (default is 150).
+    hidden_dim : int, optional
+        Size of the hidden layers (default is 100).
     """
     # Define distance-based embedding
-    # For masking by distance, no need to include periodic boundary conditions
-    # Have already aligned CG structure with a reference and centered in box with other atoms around
-    mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles) 
-    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=embed_dim)
+    mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles)
+    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=hidden_dim)
     mask_and_embed = vaemolsim.mappings.LocalParticleDescriptors(mask_dist, particle_embed)
 
-    # Define distribution (and mapping to it)
+    # Define the base distribution
     latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
-    pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
-    post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
-    flow = vaemolsim.flows.RQSSplineMAF(num_blocks=3, # Three RQS flows, middle with "random" ordering
-                                        order_seed=42, # Setting seed makes order deterministic (so can load weights)
-                                        rqs_params={'bin_range': [0, 1], # Mapping to and from this with transforms
-                                                    'num_bins': 20,
-                                                    'hidden_dim': hidden_dim,
-                                                    'conditional': True,
-                                                    'conditional_event_shape': embed_dim},
-                                        batch_norm=False, # Batch norm messes with fixed domain for periodic flows
-                                        before_flow_transform=pre_transform,
-                                        after_flow_transform=post_transform,
-                                       )
-    decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
-    _ = decoder_dist.flow(tf.ones([1, latent_dist.num_dofs]),
-                          conditional_input=tf.ones([1, embed_dim])
-                         ) # Build flow
+    
+    def scalefunc(domain, bead_spec):
+        num_bounds = len(domain)
+        print(num_bounds, domain)
+        scales = np.ones(num_bounds, dtype='float32')
+        # Adjust scales based on the domain and required transformations
+        if bead_spec == 'BB_c_BAT':
+            scales[4] = np.pi  # Adjust the scale factor at index 4
+        return scales
+    # Get the flow domain for the current bead_spec
+    scales = scalefunc(bead_flow_domains[bead_spec][0], bead_spec)
+
+    print(scales)
+
+    bi = tfp.bijectors.Scale(scales)
+    
+    decoder_dist = vaemolsim.dists.BijectedDistribution(bi, dist=latent_dist)
+    
+    # Map the embedding to the distribution parameters without flow
     map_embed_to_dist = vaemolsim.mappings.FCDeepNN(decoder_dist.params_size(),
                                                     hidden_dim=hidden_dim,
-                                                    batch_norm=False, # Not deep enough to benefit
-                                                   )
+                                                    batch_norm=False)
+
+    # Create a decoder that directly maps the embedding to the bijected distribution
     decoder = vaemolsim.models.MappingToDistribution(decoder_dist, mapping=map_embed_to_dist, name='decoder')
 
     # Finish full model
@@ -145,6 +158,7 @@ def train_model(arg_list):
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
+                        bead_spec,
                         bead_embed[bead_spec],
                        )
 
@@ -195,6 +209,7 @@ def analyze_single_model(arg_list):
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
+                        bead_spec,
                         bead_embed[bead_spec],
                        )
 
