@@ -64,7 +64,7 @@ bead_embed = {'BB_c_XYZ': 50,
             }
 
 
-def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalized_flow, 
+def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow, 
                 cutoff=10.0, num_particles=150, hidden_dim=100):
     """
     Defines a unified model that can switch between using bijectors or normalizing flows for decoding.
@@ -79,7 +79,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalized_flow,
         Specification of the bead type.
     embed_dim : int
         Dimensionality of the embedding space.
-    use_normalized_flow : bool, optional
+    use_normalizing_flow : bool, optional
         Whether to use normalizing flows (default is True).
     cutoff : float, optional
         Cutoff distance for neighbor selection (default is 10.0).
@@ -101,10 +101,10 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalized_flow,
     # Define the base distribution
     latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
 
-    if use_normalized_flow.lower() == 'true':
+    if use_normalizing_flow.lower() == 'true':
 
         print("Using Normalized flow based model")
-        print(f"use_normalized_flow is: {use_normalized_flow}")
+        print(f"use_normalizing_flow is: {use_normalizing_flow}")
 
 
         # Define flow-based decoder
@@ -173,7 +173,7 @@ def train_model(arg_list):
     parser.add_argument('bead_type', help='bead type can be BB_c, SC1, SC2, SC3, or BB_n')
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--data', nargs='+', help='files containing training data')
-    parser.add_argument('--use_normalized_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
+    parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
 
     args = parser.parse_args(arg_list)
 
@@ -203,13 +203,13 @@ def train_model(arg_list):
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
 
     # Use normalized flow based on the argument passed
-    use_normalized_flow = args.use_normalized_flow
+    use_normalizing_flow = args.use_normalizing_flow
 
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
                         bead_spec,
                         bead_embed[bead_spec],
-                        use_normalized_flow,
+                        use_normalizing_flow,
                        )
 
     # Set optimizer and compile
@@ -249,7 +249,7 @@ def analyze_single_model(arg_list):
     parser.add_argument('--model_ckpt', '-m', help='where model checkpoint is saved - should end in .ckpt')
     parser.add_argument('--data', nargs='+', help='files containing training data')
 
-    parser.add_argument('--use_normalized_flow', choices=['true', 'false'], help='Specify if the normalized flow is used (true or false)')
+    parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify if the normalized flow is used (true or false)')
 
     args = parser.parse_args(arg_list)
 
@@ -259,13 +259,13 @@ def analyze_single_model(arg_list):
 
     # Create a model
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
-    use_normalized_flow = args.use_normalized_flow
+    use_normalizing_flow = args.use_normalizing_flow
 
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
                         bead_spec,
                         bead_embed[bead_spec],
-                        use_normalized_flow,
+                        use_normalizing_flow,
                        )
 
     # Compile and pass data to build
