@@ -64,44 +64,101 @@ bead_embed = {'BB_c_XYZ': 50,
             }
 
 
-def build_model(dists, flow_domains, embed_dim, cutoff=10.0, num_particles=150, hidden_dim=100):
+def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow, 
+                cutoff=10.0, num_particles=150, hidden_dim=100):
     """
-    Defines the model that will be used for decoding
+    Defines a unified model that can switch between using bijectors or normalizing flows for decoding.
+
+    Parameters:
+    -----------
+    dists : list
+        List of base distributions that are used for decoding.
+    flow_domains : list
+        List of flow domains for transformations.
+    bead_spec : str
+        Specification of the bead type.
+    embed_dim : int
+        Dimensionality of the embedding space.
+    use_normalizing_flow : bool, optional
+        Whether to use normalizing flows (default is True).
+    cutoff : float, optional
+        Cutoff distance for neighbor selection (default is 10.0).
+    num_particles : int, optional
+        Number of particles in the system (default is 150).
+    hidden_dim : int, optional
+        Size of the hidden layers (default is 100).
+
+    Returns:
+    --------
+    model : vaemolsim.models.BackmappingOnly
+        The final model object.
     """
     # Define distance-based embedding
-    # For masking by distance, no need to include periodic boundary conditions
-    # Have already aligned CG structure with a reference and centered in box with other atoms around
-    mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles) 
-    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=embed_dim)
+    mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles)
+    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=hidden_dim)
     mask_and_embed = vaemolsim.mappings.LocalParticleDescriptors(mask_dist, particle_embed)
 
-    # Define distribution (and mapping to it)
+    # Define the base distribution
     latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
-    pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
-    post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
-    flow = vaemolsim.flows.RQSSplineMAF(num_blocks=3, # Three RQS flows, middle with "random" ordering
-                                        order_seed=42, # Setting seed makes order deterministic (so can load weights)
-                                        rqs_params={'bin_range': [0, 1], # Mapping to and from this with transforms
-                                                    'num_bins': 20,
-                                                    'hidden_dim': hidden_dim,
-                                                    'conditional': True,
-                                                    'conditional_event_shape': embed_dim},
-                                        batch_norm=False, # Batch norm messes with fixed domain for periodic flows
-                                        before_flow_transform=pre_transform,
-                                        after_flow_transform=post_transform,
-                                       )
-    decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
-    _ = decoder_dist.flow(tf.ones([1, latent_dist.num_dofs]),
-                          conditional_input=tf.ones([1, embed_dim])
-                         ) # Build flow
-    map_embed_to_dist = vaemolsim.mappings.FCDeepNN(decoder_dist.params_size(),
-                                                    hidden_dim=hidden_dim,
-                                                    batch_norm=False, # Not deep enough to benefit
-                                                   )
+
+    if use_normalizing_flow.lower() == 'true':
+
+        print("Using Normalized flow based model")
+        print(f"use_normalizing_flow is: {use_normalizing_flow}")
+
+
+        # Define flow-based decoder
+        pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
+        post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
+        flow = vaemolsim.flows.RQSSplineMAF(
+            num_blocks=3,  # Three RQS flows, middle with "random" ordering
+            order_seed=42,  # Setting seed makes order deterministic (so can load weights)
+            rqs_params={
+                'bin_range': [0, 1],  # Mapping to and from this with transforms
+                'num_bins': 20,
+                'hidden_dim': hidden_dim,
+                'conditional': True,
+                'conditional_event_shape': embed_dim,
+            },
+            batch_norm=False,  # Batch norm messes with fixed domain for periodic flows
+            before_flow_transform=pre_transform,
+            after_flow_transform=post_transform,
+        )
+        decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
+        # Ensure flow is built
+        _ = decoder_dist.flow(
+            tf.ones([1, latent_dist.num_dofs]),
+            conditional_input=tf.ones([1, embed_dim])
+        )
+    else:
+        print("Using Standard model")
+
+        # Define bijector-based decoder
+        def scalefunc(domain, bead_spec):
+            num_bounds = len(domain)
+            scales = np.ones(num_bounds, dtype='float32')
+            # Adjust scales based on the domain and required transformations
+            if bead_spec == 'BB_c_BAT':
+                scales[4] = np.pi  # Adjust the scale factor at index 4
+            return scales
+        
+        scales = scalefunc(flow_domains[0], bead_spec)
+        bi = tfp.bijectors.Scale(scales)
+        decoder_dist = vaemolsim.dists.BijectedDistribution(bi, dist=latent_dist)
+
+    # Map embedding to distribution parameters
+    map_embed_to_dist = vaemolsim.mappings.FCDeepNN(
+        decoder_dist.params_size(),
+        hidden_dim=hidden_dim,
+        batch_norm=False,
+    )
+
+    # Create decoder
     decoder = vaemolsim.models.MappingToDistribution(decoder_dist, mapping=map_embed_to_dist, name='decoder')
 
-    # Finish full model
+    # Combine embedding and decoder into the final model
     model = vaemolsim.models.BackmappingOnly(mask_and_embed, decoder)
+
     return model
 
 
@@ -116,6 +173,7 @@ def train_model(arg_list):
     parser.add_argument('bead_type', help='bead type can be BB_c, SC1, SC2, SC3, or BB_n')
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--data', nargs='+', help='files containing training data')
+    parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
 
     args = parser.parse_args(arg_list)
 
@@ -143,9 +201,15 @@ def train_model(arg_list):
     val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
+
+    # Use normalized flow based on the argument passed
+    use_normalizing_flow = args.use_normalizing_flow
+
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
+                        bead_spec,
                         bead_embed[bead_spec],
+                        use_normalizing_flow,
                        )
 
     # Set optimizer and compile
@@ -185,6 +249,8 @@ def analyze_single_model(arg_list):
     parser.add_argument('--model_ckpt', '-m', help='where model checkpoint is saved - should end in .ckpt')
     parser.add_argument('--data', nargs='+', help='files containing training data')
 
+    parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify if the normalized flow is used (true or false)')
+
     args = parser.parse_args(arg_list)
 
     # Read in data
@@ -193,9 +259,13 @@ def analyze_single_model(arg_list):
 
     # Create a model
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
+    use_normalizing_flow = args.use_normalizing_flow
+
     model = build_model(bead_dists[bead_spec],
                         bead_flow_domains[bead_spec],
+                        bead_spec,
                         bead_embed[bead_spec],
+                        use_normalizing_flow,
                        )
 
     # Compile and pass data to build
