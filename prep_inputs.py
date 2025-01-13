@@ -515,26 +515,32 @@ def create_inputs_for_mol(uni,
             # Get AA BAT coordinates for molecule of interest
             aa_xyz_for_bat[j].append(bat_ags[j].atoms.positions)
 
-        # Randomly select set of other AA coordinates to keep
-        this_num_sel = rng.choice(len(uni.segments) - 1)
-        this_rand_sel = rng.choice(len(uni.segments) - 1, size=this_num_sel, replace=False)
-        this_other_aa = other_aa_ag.segments[this_rand_sel].atoms.positions
+        # Assemble coordinates from other molecules, but only if have other molecules
+        if len(uni.segments) == 1:
+            all_other.append(np.array([[]]*3).T)
+            all_other_onehot.append(np.tile(single_mol_onehot, (0, 1)))
 
-        # Keep track of all other CG coordinates
-        this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
-        # Concatenate so (N_residues, N_atoms_per_residue, 3), then reshape so (N_CG_particles, 3)
-        # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
-        this_other_cg = np.reshape(np.concatenate(this_other_cg, axis=1), (-1, 3))
+        else:
+            # Randomly select set of other AA coordinates to keep
+            this_num_sel = rng.choice(len(uni.segments) - 1)
+            this_rand_sel = rng.choice(len(uni.segments) - 1, size=this_num_sel, replace=False)
+            this_other_aa = other_aa_ag.segments[this_rand_sel].atoms.positions
 
-        # One-hot encoding for other AA coordinates
-        this_other_aa_onehot = np.tile(single_mol_onehot, (len(this_rand_sel), 1))
+            # Keep track of all other CG coordinates
+            this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
+            # Concatenate so (N_residues, N_atoms_per_residue, 3), then reshape so (N_CG_particles, 3)
+            # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
+            this_other_cg = np.reshape(np.concatenate(this_other_cg, axis=1), (-1, 3))
+
+            # One-hot encoding for other AA coordinates
+            this_other_aa_onehot = np.tile(single_mol_onehot, (len(this_rand_sel), 1))
         
-        # One-hot encoding for other CG coordinates
-        this_other_cg_onehot = np.tile(single_cg_onehot, (len(uni.segments) - 1, 1))
+            # One-hot encoding for other CG coordinates
+            this_other_cg_onehot = np.tile(single_cg_onehot, (len(uni.segments) - 1, 1))
 
-        # Combine other coords and one-hots together (CG and AA)
-        all_other.append(np.vstack([this_other_aa, this_other_cg]))
-        all_other_onehot.append(np.vstack([this_other_aa_onehot, this_other_cg_onehot]))
+            # Combine other coords and one-hots together (CG and AA)
+            all_other.append(np.vstack([this_other_aa, this_other_cg]))
+            all_other_onehot.append(np.vstack([this_other_aa_onehot, this_other_cg_onehot]))
 
     # Create BAT objects and run them
     # (maybe more efficient to run as loop over trajectory, but harder to figure out)
