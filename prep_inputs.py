@@ -13,6 +13,9 @@ import tf_data_io
 # Define force field to use throughout
 forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 
+# Define initial atoms for BAT objects
+init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']
+
 
 def get_h_bond_info(bat_obj):
     """
@@ -546,7 +549,6 @@ def create_inputs_for_mol(uni,
     # (maybe more efficient to run as loop over trajectory, but harder to figure out)
     bat_objs = []
     aa_pos_bat = []
-    init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']*(len(uni.segments[0].residues) - 1)
     for j in range(len(mol_cg_ags)):
         this_struc = bat_ags[j].atoms.convert_to('PARMED')
         this_uni = mda.Universe(this_struc, np.array(aa_xyz_for_bat[j]))
