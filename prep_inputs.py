@@ -16,6 +16,12 @@ forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 # Define initial atoms for BAT objects
 init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']
 
+# Define atoms to be selected in each CG bead
+bb_atom_names = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT']
+sc1_atom_names = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1']
+sc2_atom_names = ['CD2', 'HD2', 'CE2', 'HE2']
+sc3_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+
 
 def get_h_bond_info(bat_obj):
     """
@@ -138,10 +144,10 @@ def map_CG_traj(uni,
 
 
 def build_BAT_from_uni(uni,
-              bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-              sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-              sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-              sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+              bb_atoms = bb_atom_names, 
+              sc1_atoms = sc1_atom_names, 
+              sc2_atoms = sc2_atom_names,
+              sc3_atoms = sc3_atom_names,
               ):
     """
     Builds BAT objects for all CG beads from a universe containing FF
@@ -294,10 +300,10 @@ def build_internal_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg
 
 def get_atom_names_per_cg(uni,
                           mol_num=0,
-                          bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-                          sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-                          sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-                          sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+                          bb_atoms = bb_atom_names, 
+                          sc1_atoms = sc1_atom_names, 
+                          sc2_atoms = sc2_atom_names,
+                          sc3_atoms = sc3_atom_names,
                          ):
     """
     Obtains a list of atom names associated with each CG bead in a molecule.
@@ -335,10 +341,10 @@ def get_atom_names_per_cg(uni,
 
 def build_atom_groups(uni,
                       mol_num=0,
-                      bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-                      sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-                      sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-                      sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+                      bb_atoms = bb_atom_names, 
+                      sc1_atoms = sc1_atom_names, 
+                      sc2_atoms = sc2_atom_names,
+                      sc3_atoms = sc3_atom_names,
                      ):
     """
     Given a universe and a molecule (i.e., segment) number, builds all
