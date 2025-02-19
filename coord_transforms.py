@@ -458,3 +458,59 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     return new_traj
 
 
+def xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords=None, prev_xyz_atom_names=None):
+    # Need current xyz coordinates
+    # Need current atom group for bat atoms (to convert to PARMED structure)
+    # And xyz_atom_names to match order of of xyz_coords to right order for bat_ag
+    # Need current BAT object for information before creating new BAT object for these coordinates
+    # Also need atom group for previous xyz coordinates so can pull out root atoms from prev_xyz_coords and add to xyz_coords
+    # Need to make prev_xyz_coord optional for BB_c to work (and prev_xyz_atom_names as well)
+    # Note that prev_xyz_coords and prev_xyz_atom_names may include atoms from multiple CG beads
+    # (that is the case for SC2, for example, where need CA from BB_c and CB from SC1, etc.)
+    # In that case, concatenate previous xyz coordinates and atom names together
+    
+    # Reshape XYZ coordinates so N_batch x N_atoms x 3
+    xyz_coords = np.reshape(xyz_coords, (xyz_coords.shape[0], -1, 3))
+
+    # And atom order for BAT coordinates
+    bat_atom_names = [a.name for a in bat_ag.atoms]
+
+    # Get root atom coordinates if needed - BB_c already in BAT atom group and xyz_coords
+    if (prev_xyz_coords is not None) and (prev_xyz_atom_names is not None):
+
+        # Need previous atom names to locate root indices
+        root_inds = [prev_xyz_atom_names.index(n) for n in root_names]
+
+        # Obtain and reshape root coordinates and add to front of xyz_coords
+        root_xyz = prev_xyz_coords[:, root_inds, :]
+        root_xyz = np.reshape(root_xyz, (root_xyz.shape[0], -1, 3))
+        xyz_coords = np.concatenate([root_xyz, xyz_coords], axis=1)
+
+        # Get root atom names and add to xyz_atom_names
+        root_names = [a.name for a in bat_obj._root.atoms]
+        xyz_atom_names = root_names + xyz_atom_names
+    
+    # Now match up order of xyz_coords (in xyz_atom_names) to order in bat_ag
+    bat_inds = [xyz_atom_names.index(n) for n in bat_atom_names]
+
+    # And pull correct order of XYZ coordinates
+    xyz_coords = xyz_coords[:, bat_inds, :]
+
+    # Create a BAT object containing the XYZ coordinates to transform to BAT
+    this_struc = bat_ag.atoms.convert_to('PARMED')
+    this_uni = mda.Universe(this_struc, xyz_coords)
+    this_ag = this_uni.select_atoms('all')
+    this_init = this_ag.select_atoms('name %s'%bat_obj._root.atoms[0].name, sorted=False).atoms[0]
+    new_bat_obj = BAT(this_ag, initial_atom=this_init)
+    new_bat_obj.run()
+
+    # Remove bonds involving hydrogen
+    h_inds, non_h_inds, hb_lengths = prep_inputs.get_hbond_info(new_bat_obj)
+    out_bat = new_bat_object.results.bat[:, 9:][:, non_h_inds]
+
+    # Add root DOFs back in if BB_ (prev_xyz_coords not provided) 
+    if (prev_xyz_coords is not None) and (prev_xyz_atom_names is not None):
+        out_bat = np.hstack([new_bat_object.results.bat[:, :9], out_bat])
+
+    return out_bat
+

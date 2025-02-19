@@ -1,5 +1,6 @@
 
 import numpy as np
+import pickle
 import tensorflow as tf
 import vaemolsim
 
@@ -8,6 +9,7 @@ import MDAnalysis as mda
 
 import train_and_analyze
 import prep_inputs
+import coord_transforms
 
 
 def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model_dir):
@@ -32,14 +34,32 @@ def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model
     return model
 
 
-class MolBackmappingXYZ(tf.Module):
+def get_bat_to_xyz_order(bat_obj, xyz_atom_group_names):
+    """
+    Given a MDAnalysis BAT object and a list of names in the XYZ atom group,, identifies how Cartesian coordinates output
+    by the BAT object can be converted to the atom order expected in an atom group for the corresponding
+    CG bead.
+    """
+    bat_names = [a.name for a in bat_obj._ag.atoms]
+    convert_indices = [bat_names.index(n) for n in xyz_atom_group_names]
+    return convert_indices
+
+
+def get_root_indices(bat_obj, prev_xyz_atom_group_names):
+    """
+    Given a BAT object and a names of atoms in a previously decoded XYZ atom group, find indices of root atoms.
+    """
+    root_names = [a.name for a in bat_obj._root.atoms]
+    root_inds = [prev_xyz_atom_group_names.index(n) for n in root_names]
+    return root_inds
+
+
+class MolBackmapping(tf.Module):
     """
     Combines CG bead backmapping models in specific sequence for backmapping a whole molecule.
-
-    Specific to models backmapping XYZ coordinates.
     """
 
-    def __init__(self, internal_onehot_aa, internal_onehot_cg, use_normalizing_flow, model_kwargs={}, model_dir='./'):
+    def __init__(self, internal_onehot_aa, internal_onehot_cg, use_normalizing_flow, bat_objs=None, mol_cg_atom_names=None, model_kwargs={}, model_dir='./'):
         """
         Initializes full, sequential backmapping model for an FF molecule.
         """
@@ -48,17 +68,53 @@ class MolBackmappingXYZ(tf.Module):
         self.internal_onehot_aa = internal_onehot_aa
         self.internal_onehot_cg = internal_onehot_cg
 
+        # Check if this is XYZ or BAT backmapping
+        if bat_objs is not None:
+
+            # Ensure also provided this molecules CG atom group atom names
+            if mol_cg_atom_names is None:
+                raise ValueError('If providing list of BAT objects in bat_objs, must also provide list of CG bead atom groups in mol_cg_atom_names.')
+
+            self.coord_system = 'BAT'
+            self.is_bat = True
+            self.bat_obj_list = bat_objs
+
+            # Figure out how to map indices of XYZ coordinates in BAT atom group to indices in CG atom group
+            # As go, also get information on bonds involving hydrogens
+            self.bat_to_xyz_inds = []
+            self.h_bond_info = []
+            for i in range(len(bat_objs)):
+                self.bat_to_xyz_inds.append(get_bat_to_xyz_order(bat_objs[i], mol_cg_atom_names[i]))
+                self.h_bond_info.append(prep_inputs.get_h_bond_info(bat_objs[i]))
+
+            # Also need to find root atom indices from a previous decoded bead (if not BB_c)
+            # Know mapping of which previous CG indices needed for current
+            self.prev_cg_inds = [[None], [0], [0, 1], [1], [0], [4], [4, 5], [5]]
+            self.prev_root_inds = [[], ]
+            for i in range(1, len(bat_objs)):
+                this_prev_names = [n for ind in self.prev_cg_inds[i] for n in mol_cg_atom_names[ind]]
+                self.prev_root_inds.append(get_root_indices(bat_objs[i], this_prev_names))
+
+        else:
+            self.coord_system = 'XYZ'
+            self.is_bat = False
+            self.bat_obj_list = None
+            self.bat_to_xyz_inds = None
+            self.bat_h_bond_info = None
+            self.prev_cg_inds = None
+            self.prev_root_inds = None
+
         # Load models necessary for backmapping
         # Data to build will be same for all models (since one-hot encoding same)
         # Should be able to automate this process for list of models
         # Or provide tool to first compile and build models for specific cases
         # then generic "sequential model" for performing backmappings sequentially
         # At some point, even automated for any molecule with trained CG beads
-        BB_c = load_model('BB_c', 'XYZ', use_normalizing_flow, model_kwargs, model_dir)
-        SC1 = load_model('SC1', 'XYZ', use_normalizing_flow, model_kwargs, model_dir)
-        SC2 = load_model('SC2', 'XYZ', use_normalizing_flow, model_kwargs, model_dir)
-        SC3 = load_model('SC3', 'XYZ', use_normalizing_flow, model_kwargs, model_dir)
-        BB_n = load_model('BB_n', 'XYZ', use_normalizing_flow, model_kwargs, model_dir)
+        BB_c = load_model('BB_c', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        SC1 = load_model('SC1', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        SC2 = load_model('SC2', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        SC3 = load_model('SC3', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        BB_n = load_model('BB_n', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
 
         # Need to create list specifying order of sequence for backmapping
         self.model_sequence = [BB_c, SC1, SC2, SC3, BB_n, SC1, SC2, SC3]
@@ -108,7 +164,7 @@ class MolBackmappingXYZ(tf.Module):
                 this_config = tf.concat([this_cg_config, other_coords], axis=1)
                 this_one_hot = tf.concat([this_cg_onehot, other_onehot], axis=1)
 
-            # Grab reference sidechain location to decode
+            # Grab reference CG location to decode
             this_ref = cg_config[:, i, :]
 
             # Collect input
@@ -119,10 +175,43 @@ class MolBackmappingXYZ(tf.Module):
             sample = dist.sample()
             prob = dist.log_prob(sample)
 
+            # If BAT, convert back to XYZ
+            if self.is_bat:
+                
+                # Fill bonds involving hydrogens and root positions differently if BB_c (first CG to backmap)
+                if i != 0:
+
+                    # Fill in bonds involving hydrogens
+                    bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample, *self.h_bond_info[i])
+
+                    # Fill in root positions
+                    this_root_pos = tf.gather(tf.transpose(decoded_coords.gather(self.prev_cg_inds[i]), [1, 0, 2]),
+                                              self.prev_root_inds[i],
+                                             )
+                    full_bat_sample = coord_transforms.fill_in_bat_tf(bat_with_h_sample, this_root_pos)
+
+                else:
+                    
+                    # Fill in bonds involving hydrogens into non-root portion of BAT coordinates
+                    bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample[:, 9:], *self.h_bond_info[i])
+
+                    # Just re-attach predicted root degree of freedom portion
+                    full_bat_sample = tf.concat([sample[:, :9], bat_with_h_sample], axis=1)
+
+                # Go from BAT to XYZ
+                xyz_sample_from_bat = coord_transforms.bat_cartesian_tf(full_bat_sample, self.bat_obj_list[i])
+
+                # Re-order these XYZ coordinates to match XYZ atom group for CG bead
+                xyz_sample = tf.gather(xyz_sample_from_bat, self.bat_to_xyz_inds[i], axis=1)
+
+            else:
+                
+                # Only reshape so (N_batch, N_atoms, 3)
+                xyz_sample = tf.reshape(sample, [batch_shape, -1, 3])
+
             # Add to decoded information
             decoded_log_probs = decoded_log_probs.write(i, prob)
-            sample_xyz = tf.reshape(sample, [batch_shape, -1, 3])
-            decoded_coords = decoded_coords.write(i, tf.transpose(sample_xyz, perm=[1, 0, 2]))
+            decoded_coords = decoded_coords.write(i, tf.transpose(xyz_sample, perm=[1, 0, 2]))
 
         # Clean up configuration for this molecule
         decoded_configs = tf.transpose(decoded_coords.concat(), perm=[1, 0, 2])
@@ -216,7 +305,23 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
     return decoded_coords, decoded_log_probs
 
 
-def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, use_normalizing_flow, model_dir='./'):
+def load_bat_objs(bat_obj_dir):
+    """
+    Loads BAT objects in backmapping order [BB_c, SC1_c, SC2_c, SC3_c, BB_n, SC1_n, SC2_n, SC3_n]
+    """
+    bead_strs = ['BB_c', 'SC1_c', 'SC2_c', 'SC3_c', 'BB_n', 'SC1_n', 'SC2_n', 'SC3_n']
+    bat_objs = []
+
+    for s in bead_strs:
+        this_file = '%s/%s_bat_object.pkl'%(bat_obj_dir, s)
+        with open(this_file, 'rb') as f:
+            this_bat_obj = pickle.load(f)
+        bat_objs.append(this_bat_obj)
+
+    return bat_objs
+
+
+def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normalizing_flow, model_dir='./', bat_obj_dir='./'):
     """
     Starting with all-atom trajectory, converts to CG trajectory and backmapps all molecules.
     """
@@ -272,11 +377,22 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, use_normalizing_flow, mo
     # Also need to flip per-molecule CG one-hot encoding
     per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
 
+    # Determine if need BAT objects loaded
+    if coord_system == 'XYZ':
+        bat_objs = None
+    elif coord_system == 'BAT':
+        bat_objs = load_bat_objs(bat_obj_dir)
+    else:
+        raise ValueError('Coordinate system should be XYZ or BAT')
+
     # Create single-molecule backmapping
-    mol_backmapping = MolBackmappingXYZ([tf.cast(onehot, tf.float32) for onehot in internal_onehot_aa],
-                                        [tf.cast(onehot, tf.float32) for onehot in internal_onehot_cg],
-                                        use_normalizing_flow,
-                                        model_dir=model_dir)
+    mol_backmapping = MolBackmapping([tf.cast(onehot, tf.float32) for onehot in internal_onehot_aa],
+                                     [tf.cast(onehot, tf.float32) for onehot in internal_onehot_cg],
+                                     use_normalizing_flow,
+                                     bat_objs=bat_objs,
+                                     mol_cg_atom_names=aa_atom_names,
+                                     model_dir=model_dir,
+                                    )
 
     # Perform backmapping
     decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, aa_ag.dimensions, per_mol_onehot_aa, per_mol_onehot_cg)
