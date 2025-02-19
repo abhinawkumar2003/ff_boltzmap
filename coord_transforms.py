@@ -458,7 +458,7 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     return new_traj
 
 
-def xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords=None, prev_xyz_atom_names=None):
+def data_xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords=None, prev_xyz_atom_names=None):
     # Need current xyz coordinates
     # Need current atom group for bat atoms (to convert to PARMED structure)
     # And xyz_atom_names to match order of of xyz_coords to right order for bat_ag
