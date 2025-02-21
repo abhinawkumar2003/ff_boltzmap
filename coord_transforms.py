@@ -369,21 +369,10 @@ def fill_in_h_bonds_tf(partial_bat, h_inds, non_h_inds, h_bond_lengths):
     return filled_bat
 
 
-def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_pos, mol_num=0):
+def align_trajectory(uni, ref_cg_pos, mol_num=0):
     """
-    Inserts predictions for a specific bead in a specific molecule into
-    a new trajectory that is output. Operates on a specific molecule,
-    so mol_num should match whatever molecule was also used for preparing
-    inputs to the model. bead_ind is the index of the CG bead backmapped
-    in this molecule, where order is
-    [BB_c, SC1_c, SC2_c, SC3_c, BB_n, SC1_n, SC2_n, SC3_n]
-    So for SC1_c, would input 1 for bead_ind.
-    coord_system should be "XYZ" or "BAT"
+    Aligns trajectory around CG positions of reference molecule (mol_num)
     """
-    # Check input for coord_system
-    if coord_system not in ['XYZ', 'BAT']:
-        raise ValueError("coord_system can only be 'XYZ' or 'BAT', but received %s"%coord_system)
-
     # Get atom groups associated with each CG bead from uni
     mol_cg_ags, bat_ags, other_aa_ag, other_cg_ags = prep_inputs.build_atom_groups(uni, mol_num=mol_num)
 
@@ -407,6 +396,30 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
         new_traj.append(all_ag.positions)
 
     new_traj = np.array(new_traj)
+
+    return new_traj
+
+
+def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_pos, mol_num=0):
+    """
+    Inserts predictions for a specific bead in a specific molecule into
+    a new trajectory that is output. Operates on a specific molecule,
+    so mol_num should match whatever molecule was also used for preparing
+    inputs to the model. bead_ind is the index of the CG bead backmapped
+    in this molecule, where order is
+    [BB_c, SC1_c, SC2_c, SC3_c, BB_n, SC1_n, SC2_n, SC3_n]
+    So for SC1_c, would input 1 for bead_ind.
+    coord_system should be "XYZ" or "BAT"
+    """
+    # Check input for coord_system
+    if coord_system not in ['XYZ', 'BAT']:
+        raise ValueError("coord_system can only be 'XYZ' or 'BAT', but received %s"%coord_system)
+
+    # Get atom groups associated with each CG bead from uni
+    mol_cg_ags, bat_ags, other_aa_ag, other_cg_ags = prep_inputs.build_atom_groups(uni, mol_num=mol_num)
+
+    # Obtain full trajectory in memory after aligning to reference CG structure
+    new_traj = align_trajectory(uni, ref_cg_pos, mol_num=mol_num)
 
     # If XYZ coordinates, already have positions to insert
     # Just need to reshape
