@@ -1,6 +1,7 @@
 
-import numpy as np
 import pickle
+import numpy as np
+from scipy.spatial.transform import Rotation
 import tensorflow as tf
 import vaemolsim
 
@@ -34,14 +35,15 @@ def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model
     return model
 
 
-def get_bat_to_xyz_order(bat_obj, xyz_atom_group_names):
+def get_bat_to_xyz_order(bat_obj, xyz_atom_group_names, resid):
     """
-    Given a MDAnalysis BAT object and a list of names in the XYZ atom group,, identifies how Cartesian coordinates output
+    Given a MDAnalysis BAT object and a list of names in the XYZ atom group, identifies how Cartesian coordinates output
     by the BAT object can be converted to the atom order expected in an atom group for the corresponding
     CG bead.
+    Need resid to break duplicate atom names (like with BB_n).
     """
-    bat_names = [a.name for a in bat_obj._ag.atoms]
-    convert_indices = [bat_names.index(n) for n in xyz_atom_group_names]
+    bat_names_resids = [(a.name, a.resid) for a in bat_obj._ag.atoms]
+    convert_indices = [bat_names_resids.index((n, resid)) for n in xyz_atom_group_names]
     return convert_indices
 
 
@@ -84,7 +86,12 @@ class MolBackmapping(tf.Module):
             self.bat_to_xyz_inds = []
             self.h_bond_info = []
             for i in range(len(bat_objs)):
-                self.bat_to_xyz_inds.append(get_bat_to_xyz_order(bat_objs[i], mol_cg_atom_names[i]))
+                # Will have duplicate atom names when working with BB_n, so need to specify which resid to select
+                if i < 4:
+                    this_resid = 2
+                else:
+                    this_resid = 1
+                self.bat_to_xyz_inds.append(get_bat_to_xyz_order(bat_objs[i], mol_cg_atom_names[i], this_resid))
                 self.h_bond_info.append(prep_inputs.get_h_bond_info(bat_objs[i]))
 
             # Also need to find root atom indices from a previous decoded bead (if not BB_c)
@@ -100,7 +107,7 @@ class MolBackmapping(tf.Module):
             self.is_bat = False
             self.bat_obj_list = None
             self.bat_to_xyz_inds = None
-            self.bat_h_bond_info = None
+            self.h_bond_info = None
             self.prev_cg_inds = None
             self.prev_root_inds = None
 
@@ -143,7 +150,7 @@ class MolBackmapping(tf.Module):
 
         # Loop over CG beads and decode
         for i, bead in enumerate(self.model_sequence):
-
+            
             # Prepare internal CG configuration, leaving out current CG bead
             cg_include_inds = tf.concat([tf.range(0, i, dtype=tf.int32), tf.range(i+1, 8, dtype=tf.int32)], axis=0)
             this_cg_config = tf.gather(cg_config, cg_include_inds, axis=1)
@@ -185,8 +192,10 @@ class MolBackmapping(tf.Module):
                     bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample, *self.h_bond_info[i])
 
                     # Fill in root positions
-                    this_root_pos = tf.gather(tf.transpose(decoded_coords.gather(self.prev_cg_inds[i]), [1, 0, 2]),
+                    this_prev = tf.concat([decoded_coords.read(k) for k in self.prev_cg_inds[i]], axis=0)
+                    this_root_pos = tf.gather(tf.transpose(this_prev, perm=[1, 0, 2]),
                                               self.prev_root_inds[i],
+                                              axis=1,
                                              )
                     full_bat_sample = coord_transforms.fill_in_bat_tf(bat_with_h_sample, this_root_pos)
 
@@ -236,6 +245,37 @@ def build_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, t
     return np.vstack(base_onehot)
 
 
+def align_and_transform(cg_pos, ref_cg_pos, box_dims, other_pos):
+    """
+    Given a CG configuration, aligns to a reference, then transforms all other coordinates around this
+
+    Also returns lists of translations and scipy rotation objects for each frame
+    """
+    # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
+    new_cg_pos = np.zeros_like(cg_pos)
+    new_other_pos = np.zeros_like(other_pos)
+    all_shifts = []
+    all_rots = []
+    for i in range(cg_pos.shape[0]):
+
+        align_shift = -np.average(cg_pos[i, ...], axis=0)
+        align_rot, _ = Rotation.align_vectors(ref_cg_pos, cg_pos[i, ...] + align_shift)
+        all_shifts.append(align_shift)
+        all_rots.append(align_rot)
+
+        bbox_center = 0.5*box_dims[:3]
+        new_cg_pos[i, ...] = cg_pos[i, ...] + (align_shift + bbox_center)
+        new_other_pos[i, ...] = other_pos[i, ...] + (align_shift + bbox_center)
+        new_cg_pos[i, ...] = mda.lib.distances.apply_PBC(new_cg_pos[i, ...], box_dims)
+        new_other_pos[i, ...] = mda.lib.distances.apply_PBC(new_other_pos[i, ...], box_dims)
+        new_cg_pos[i, ...] -= bbox_center
+        new_other_pos[i, ...] -= bbox_center
+        new_cg_pos[i, ...] = align_rot.apply(new_cg_pos[i, ...])
+        new_other_pos[i, ...] = align_rot.apply(new_other_pos[i, ...])
+
+    return new_cg_pos, new_other_pos, all_shifts, all_rots
+
+
 def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_onehot_aa, per_mol_onehot_cg, mol_ids=None, aa_coords=None, aa_onehot=None):
     """
     Provided with a molecular backmapping class, a CG trajectory in the shape (N_frames, N_molecules, 8, 3),
@@ -273,17 +313,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
         this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 37)), aa_onehot] + decoded_onehot, axis=1)
 
         # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
-        for i in range(n_frames):
-            align_shift, align_rot = prep_inputs.align_to_ref(this_cg[i, ...], ref_cg_pos)
-            bbox_center = 0.5*box_dims[:3]
-            this_cg[i, ...] += (align_shift + bbox_center)
-            this_other_coords[i, ...] += (align_shift + bbox_center)
-            this_cg[i, ...] = mda.lib.c_distances.ortho_pbc(this_cg[i, ...], box_dims)
-            this_other_coords[i, ...] = mda.lib.c_distances.ortho_pbc(this_other_coords[i, ...], box_dims)
-            this_cg[i, ...] -= bbox_center
-            this_other_coords[i, ...] -= bbox_center
-            this_cg[i, ...] = np.dot(this_cg[i, ...], align_rot.T)
-            this_other_coords[i, ...] = np.dot(this_other_coords[i, ...], align_rot.T)
+        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)
 
         # Perform backmapping
         this_decoded_coords, this_decoded_log_probs = mol_backmapping(tf.cast(this_cg, tf.float32),
@@ -291,8 +321,13 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
                                                                       tf.cast(this_other_onehot, tf.float32)
                                                                      )
 
+        # Undo alignment
+        this_realigned_coords = np.zeros_like(this_decoded_coords.numpy())
+        for i, mol_coords in enumerate(this_decoded_coords.numpy()):
+            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
+
         # Store result
-        decoded_coords.append(this_decoded_coords.numpy())
+        decoded_coords.append(this_realigned_coords)
         decoded_log_probs.append(this_decoded_log_probs.numpy())
         decoded_onehot.append(per_mol_onehot_aa)
 
@@ -340,15 +375,14 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     n_cg_types = 9
     a_types, unique_a_types, atom_type_dict = prep_inputs.get_unique_atom_types(mm_pdb)
     tot_types = n_cg_types + 2*len(unique_a_types)
-    aa_atom_names = prep_inputs.get_atom_names_per_cg(uni)
 
     # Need per-molecule one-hot encodings
+    aa_atom_names = prep_inputs.get_atom_names_per_cg(uni)
     per_mol_onehot_aa = build_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types)
     per_mol_onehot_cg = prep_inputs.build_per_mol_cg_onehot(tot_types)
 
     # Need internal one-hot encodings for a molecule
     # Will add on to external one-hot encodings when decoding each bead decoding
-    aa_atom_names = prep_inputs.get_atom_names_per_cg(uni)
     internal_onehot_aa = prep_inputs.build_internal_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types)
     internal_onehot_cg = prep_inputs.build_internal_cg_onehot(tot_types)
 
