@@ -90,7 +90,7 @@ def process_xyz_from_data(parts, bat_objs, preds, prev_map, data_key="targets", 
 
 #Retrieve the list of atom IDs from the BAT object's atom group.
 #For backbone part 'BB_c', return all IDs;
-#for other parts, skip the first three atoms (assumed to be non-relevant or fixed).
+#for other parts, skip the first three atoms.
 def get_atom_ids(bat_obj, part):
     ids = [a.id for a in bat_obj._ag]
     return ids if part == 'BB_c' else ids[3:]
@@ -98,6 +98,7 @@ def get_atom_ids(bat_obj, part):
 #Write the Cartesian coordinates to an XYZ file.
 def write_xyz(filename, xyz, atom_ids, n_mol):
     total, n_atoms, _ = xyz.shape
+    n_xyz = len(atom_ids)
     # Determine the number of frames based on the total number of coordinate sets and number of molecules.
     n_frames = total // n_mol
     # Reshape the xyz array to (n_frames, n_mol, n_atoms, 3)
@@ -107,7 +108,8 @@ def write_xyz(filename, xyz, atom_ids, n_mol):
     with open(filename, 'w') as f:
         for frame in range(n_frames):
             # Write header for each frame: total number of atoms and frame comment.
-            f.write(f"{n_mol * n_atoms}\nFrame {frame}\n")
+            #f.write(f"{n_mol * n_atoms}\nFrame {frame}\n")
+            f.write(f"{n_mol * n_xyz}\nFrame {frame}\n")
             for mol in range(n_mol):
                 # Write each atom's id and its x, y, z coordinates.
                 for i in indices:
