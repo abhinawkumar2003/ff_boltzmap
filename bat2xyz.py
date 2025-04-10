@@ -13,6 +13,7 @@ def extract_root_indices(bat_obj, prev_bat_obj):
     # Get list of atoms from the previous structure's atom group.
     prev_atoms = list(prev_bat_obj._ag.atoms)
     indices = []
+    
     # For each atom in the root, find the matching atom in the previous atom group.
     for name, resid in root_atoms:
         for i, atom in enumerate(prev_atoms):
