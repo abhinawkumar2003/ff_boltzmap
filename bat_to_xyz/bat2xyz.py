@@ -95,20 +95,23 @@ def get_atom_ids(bat_obj, part):
     ids = [a.id for a in bat_obj._ag]
     return ids if part == 'BB_c' else ids[3:]
 
-#Write the Cartesian coordinates to an XYZ file.
-def write_xyz(filename, xyz, atom_ids, n_mol):
+def write_xyz(filename, xyz, atom_ids, n_mol, part):
     total, n_atoms, _ = xyz.shape
-    n_xyz = len(atom_ids)
-    # Determine the number of frames based on the total number of coordinate sets and number of molecules.
     n_frames = total // n_mol
     # Reshape the xyz array to (n_frames, n_mol, n_atoms, 3)
     xyz = xyz.reshape(n_frames, n_mol, n_atoms, 3)
+    
+    # Remove the first three coordinates if part is not 'BB_c'
+    if part != 'BB_c':
+        xyz = xyz[:, :, 3:, :]
+    
+    n_xyz = len(atom_ids)  # Number of atoms to write per molecule.
     # Sort atom indices based on their integer value.
     indices = sorted(range(len(atom_ids)), key=lambda i: int(atom_ids[i]))
+    
     with open(filename, 'w') as f:
         for frame in range(n_frames):
             # Write header for each frame: total number of atoms and frame comment.
-            #f.write(f"{n_mol * n_atoms}\nFrame {frame}\n")
             f.write(f"{n_mol * n_xyz}\nFrame {frame}\n")
             for mol in range(n_mol):
                 # Write each atom's id and its x, y, z coordinates.
@@ -135,7 +138,7 @@ def main():
     n_mol = 120  # Number of molecules per frame
     for part in molecule_parts:
         atom_ids = get_atom_ids(bat_objs[part], part)
-        write_xyz(f"{part}_samples_xyz_from_bat.xyz", samples_xyz[part], atom_ids, n_mol)
+        write_xyz(f"{part}_samples_xyz_from_bat.xyz", samples_xyz[part], atom_ids, n_mol, part)
         print(f"Saved {part} trajectory")
 
 if __name__ == '__main__':
