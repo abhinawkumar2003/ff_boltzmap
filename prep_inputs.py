@@ -13,6 +13,15 @@ import tf_data_io
 # Define force field to use throughout
 forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 
+# Define initial atoms for BAT objects
+init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']
+
+# Define atoms to be selected in each CG bead
+bb_atom_names = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT']
+sc1_atom_names = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1']
+sc2_atom_names = ['CD2', 'HD2', 'CE2', 'HE2']
+sc3_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+
 
 def get_h_bond_info(bat_obj):
     """
@@ -135,10 +144,10 @@ def map_CG_traj(uni,
 
 
 def build_BAT_from_uni(uni,
-              bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-              sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-              sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-              sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+              bb_atoms = bb_atom_names, 
+              sc1_atoms = sc1_atom_names, 
+              sc2_atoms = sc2_atom_names,
+              sc3_atoms = sc3_atom_names,
               ):
     """
     Builds BAT objects for all CG beads from a universe containing FF
@@ -291,10 +300,10 @@ def build_internal_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg
 
 def get_atom_names_per_cg(uni,
                           mol_num=0,
-                          bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-                          sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-                          sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-                          sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+                          bb_atoms = bb_atom_names, 
+                          sc1_atoms = sc1_atom_names, 
+                          sc2_atoms = sc2_atom_names,
+                          sc3_atoms = sc3_atom_names,
                          ):
     """
     Obtains a list of atom names associated with each CG bead in a molecule.
@@ -332,10 +341,10 @@ def get_atom_names_per_cg(uni,
 
 def build_atom_groups(uni,
                       mol_num=0,
-                      bb_atoms = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT'],
-                      sc1_atoms = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1'],
-                      sc2_atoms = ['CD2', 'HD2', 'CE2', 'HE2'],
-                      sc3_atoms = ['CE1', 'HE1', 'CZ', 'HZ'],
+                      bb_atoms = bb_atom_names, 
+                      sc1_atoms = sc1_atom_names, 
+                      sc2_atoms = sc2_atom_names,
+                      sc3_atoms = sc3_atom_names,
                      ):
     """
     Given a universe and a molecule (i.e., segment) number, builds all
@@ -515,32 +524,37 @@ def create_inputs_for_mol(uni,
             # Get AA BAT coordinates for molecule of interest
             aa_xyz_for_bat[j].append(bat_ags[j].atoms.positions)
 
-        # Randomly select set of other AA coordinates to keep
-        this_num_sel = rng.choice(len(uni.segments) - 1)
-        this_rand_sel = rng.choice(len(uni.segments) - 1, size=this_num_sel, replace=False)
-        this_other_aa = other_aa_ag.segments[this_rand_sel].atoms.positions
+        # Assemble coordinates from other molecules, but only if have other molecules
+        if len(uni.segments) == 1:
+            all_other.append(np.array([[]]*3).T)
+            all_other_onehot.append(np.tile(single_mol_onehot, (0, 1)))
 
-        # Keep track of all other CG coordinates
-        this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
-        # Concatenate so (N_residues, N_atoms_per_residue, 3), then reshape so (N_CG_particles, 3)
-        # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
-        this_other_cg = np.reshape(np.concatenate(this_other_cg, axis=1), (-1, 3))
+        else:
+            # Randomly select set of other AA coordinates to keep
+            this_num_sel = rng.choice(len(uni.segments) - 1)
+            this_rand_sel = rng.choice(len(uni.segments) - 1, size=this_num_sel, replace=False)
+            this_other_aa = other_aa_ag.segments[this_rand_sel].atoms.positions
 
-        # One-hot encoding for other AA coordinates
-        this_other_aa_onehot = np.tile(single_mol_onehot, (len(this_rand_sel), 1))
+            # Keep track of all other CG coordinates
+            this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
+            # Concatenate so (N_residues, N_atoms_per_residue, 3), then reshape so (N_CG_particles, 3)
+            # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
+            this_other_cg = np.reshape(np.concatenate(this_other_cg, axis=1), (-1, 3))
+
+            # One-hot encoding for other AA coordinates
+            this_other_aa_onehot = np.tile(single_mol_onehot, (len(this_rand_sel), 1))
         
-        # One-hot encoding for other CG coordinates
-        this_other_cg_onehot = np.tile(single_cg_onehot, (len(uni.segments) - 1, 1))
+            # One-hot encoding for other CG coordinates
+            this_other_cg_onehot = np.tile(single_cg_onehot, (len(uni.segments) - 1, 1))
 
-        # Combine other coords and one-hots together (CG and AA)
-        all_other.append(np.vstack([this_other_aa, this_other_cg]))
-        all_other_onehot.append(np.vstack([this_other_aa_onehot, this_other_cg_onehot]))
+            # Combine other coords and one-hots together (CG and AA)
+            all_other.append(np.vstack([this_other_aa, this_other_cg]))
+            all_other_onehot.append(np.vstack([this_other_aa_onehot, this_other_cg_onehot]))
 
     # Create BAT objects and run them
     # (maybe more efficient to run as loop over trajectory, but harder to figure out)
     bat_objs = []
     aa_pos_bat = []
-    init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']*(len(uni.segments[0].residues) - 1)
     for j in range(len(mol_cg_ags)):
         this_struc = bat_ags[j].atoms.convert_to('PARMED')
         this_uni = mda.Universe(this_struc, np.array(aa_xyz_for_bat[j]))
