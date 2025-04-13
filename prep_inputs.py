@@ -420,6 +420,16 @@ def align_to_ref(to_align_coords, ref_coords):
     return shift, rot.as_matrix()
 
 
+def wrap_coords(ref, coords, box_dims):
+    """
+    Wraps coordinates periodically around a reference using box dimensions.
+    """
+    diffs = coords - ref
+    wrapped_diffs = diffs - box_dims * np.round(diffs / box_dims)
+    wrapped_coords = wrapped_diffs + ref
+    return wrapped_coords
+
+
 def create_inputs_for_mol(uni,
     mol_num,
     single_mol_onehot,
@@ -453,6 +463,8 @@ def create_inputs_for_mol(uni,
 
     Returns
     -------
+    box_dims : List of NumPy arrays
+        List of arrays representing box dimensions for each frame
     cg_pos : List of lists of NumPy arrays
         List of arrays of all CG positions in a randomly selected molecule for all frames
     cg_onehot : List of lists of NumPy arrays
@@ -479,6 +491,7 @@ def create_inputs_for_mol(uni,
     all_ag = uni.select_atoms('all')
 
     # Loop over trajectory and obtain all inputs
+    box_dims = []
     cg_pos = [[] for i in range(len(mol_cg_ags))]
     cg_onehot = [[] for i in range(len(mol_cg_ags))]
     aa_pos_xyz = [[] for i in range(len(mol_cg_ags))]
@@ -495,19 +508,26 @@ def create_inputs_for_mol(uni,
         # Want to align trajectory to the CG representation of chosen molecule to a fixed reference structure
         # Don't use alignment to AA reference since won't have that during decoding
         # Note that to preserve relative atom locations, shift, wrap, then rotate so nearest imaging unnecessary
-        this_cg_pos = np.array([a.center_of_mass() for a in mol_cg_ags])
-        align_shift, align_rot = align_to_ref(this_cg_pos, ref_cg_pos)
-        # Shift so molecule of interest is at the center of the periodic box
-        bbox_center = 0.5*all_ag.dimensions[:3]
-        all_ag.translate(align_shift + bbox_center)
-        # Wrap all molecules into the periodic box (really atoms, ignore keeping molecules whole)
-        all_ag.wrap(compound='atoms')
-        # Shift so molecule of interest is at the origin
-        all_ag.translate(-bbox_center)
-        # Rotate to align with the reference
-        all_ag.rotate(align_rot)
+        # UPDATE: Only doing last part since including rotationally equivariant information in embedding
+        # Instead, just center around CG bead of interest
+        # So will do later without using atom groups
+#        this_cg_pos = np.array([a.center_of_mass() for a in mol_cg_ags])
+#         align_shift, align_rot = align_to_ref(this_cg_pos, ref_cg_pos)
+#        # Shift so molecule of interest is at the center of the periodic box
+#        # Really just CG bead of interest
+#        bbox_center = 0.5*all_ag.dimensions[:3]
+#        all_ag.translate(align_shift + bbox_center)
+#        # Wrap all molecules into the periodic box (really atoms, ignore keeping molecules whole)
+#        all_ag.wrap(compound='atoms')
+#        # Shift so molecule of interest is at the origin
+#        all_ag.translate(-bbox_center)
+#        # Rotate to align with the reference
+#        all_ag.rotate(align_rot)
 
-        # Loop over each CG beads
+        # Just need box dimensions
+        box_dims.append(all_ag.dimensions[:3])
+
+        # Loop over each CG bead
         for j in range(len(mol_cg_ags)):
             # Obtain CG positions for molecule of interest
             cg_pos[j].append(mol_cg_ags[j].center_of_mass())
@@ -574,7 +594,7 @@ def create_inputs_for_mol(uni,
         else:
             aa_pos_bat.append(non_root_pos)
 
-    return cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs
+    return box_dims, cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs
 
 
 if __name__ == '__main__':
@@ -665,6 +685,13 @@ if __name__ == '__main__':
                 else:
                     all_coords[k].append(np.concatenate([cg_internal[k][j], aa_internal[k][j], all_other[j]], axis=0))
                     all_onehot[k].append(np.concatenate([cg_onehot[k][j], aa_onehot[k][j], all_other_onehot[j]], axis=0))
+                # Shift all coordinates so CG bead at zero, wrap all_coords around, then shift back
+                all_coords[k][j] = wrap_coords(cg_pos[k][j], all_coords[k][j], box_dims[j])
+                # Also want to set XYZ targets so relative to CG bead positions
+                aa_pos_xyz[k][j] -= cg_pos[k][j]
+                # And the translational part of the BAT coordinates for the BB_c bead
+                if k == 0:
+                    aa_pos_bat[k][j, :3] -= cg_pos[k][j]
 
         save_labels = ['BB_c', 'SC1_c', 'SC2_c', 'SC3_c', 'BB_n', 'SC1_n', 'SC2_n', 'SC3_n'] 
 

@@ -312,8 +312,11 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
         this_other_coords = np.concatenate([np.reshape(this_other_cg, (n_frames, -1, 3)), aa_coords] + decoded_coords, axis=1)
         this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 37)), aa_onehot] + decoded_onehot, axis=1)
 
-        # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
-        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)
+#        # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
+#        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)
+        # No longer needed with rotationally equivariant embeddings
+        # Only need to wrap other coords around CG bead of interest
+        this_other_coords = prep_inputs.wrap_coords(this_cg, this_other_coords, box_dims[:3])
 
         # Perform backmapping
         this_decoded_coords, this_decoded_log_probs = mol_backmapping(tf.cast(this_cg, tf.float32),
@@ -321,10 +324,12 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
                                                                       tf.cast(this_other_onehot, tf.float32)
                                                                      )
 
-        # Undo alignment
-        this_realigned_coords = np.zeros_like(this_decoded_coords.numpy())
-        for i, mol_coords in enumerate(this_decoded_coords.numpy()):
-            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
+#        # Undo alignment
+#        this_realigned_coords = np.zeros_like(this_decoded_coords.numpy())
+#        for i, mol_coords in enumerate(this_decoded_coords.numpy()):
+#            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
+        # With rotationally equivariant embeddings, only need to add CG bead position to output
+        this_realigned_coords = this_decoded_coords.numpy() + this_cg
 
         # Store result
         decoded_coords.append(this_realigned_coords)
