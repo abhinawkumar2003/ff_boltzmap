@@ -25,6 +25,7 @@ def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model
                                          model_str,
                                          train_and_analyze.bead_embed[model_str],
                                          use_normalizing_flow,
+                                         masses=train_and_analyze.bead_atom_masses[model_str],
                                          **model_kwargs,
                                         )
     model.compile(tf.keras.optimizers.Adam(),
@@ -413,8 +414,9 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     # So flip to make consistent with decoding order
     cg_coords = cg_coords[:, :, [4, 5, 6, 7, 0, 1, 2, 3], :]
 
-    # Also need to flip per-molecule CG one-hot encoding
-    per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
+#    # Also need to flip per-molecule CG one-hot encoding
+#    per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
+    # Not anymore, since now flip when training as well so matches intention of one-hot encoding
 
     # Determine if need BAT objects loaded
     if coord_system == 'XYZ':

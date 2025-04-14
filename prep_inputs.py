@@ -187,16 +187,22 @@ def build_per_mol_cg_onehot(tot_types):
     """
     Prepare base one-hot encoding for single CG molecule
     Hard-coded for FF molecule.
-    Note have 9 categories, which correspond to bead types, bead types in same molecule, and bead types bonded
-    Since only have other molecules (not same as target), will only make use of first three
-    Order is for C-terminal backbone, then sidechain, then N-terminal backbone and sidechain
-    Within one-hot types (along row), order is C-terminal BB, N_terminal BB, then sidechain
+    Note have 10 categories, which correspond to bead types and bead types bonded to the CG bead to backmap.
+    Remember that there are really only 3 MARTINI bead types, but SC1, SC2, and SC3 all
+    involve different all-atom beads, so give different one-hot encodings to distinguish.
+    Since only have other molecules (not same as target), will only make use of first five.
+    Order is for C-terminal backbone, then sidechain, then N-terminal backbone and sidechain.
+    Within one-hot types (along row), order is C-terminal BB, N_terminal BB, SC1, SC2, SC3.
     """
     per_mol_onehot_cg = np.zeros((8, tot_types))
-    per_mol_onehot_cg[0, 0] = 1
-    per_mol_onehot_cg[1:4, 2] = 1
-    per_mol_onehot_cg[4, 1] = 1
-    per_mol_onehot_cg[5:, 2] = 1
+    per_mol_onehot_cg[0, 0] = 1 # BB_c
+    per_mol_onehot_cg[1, 2] = 1 # SC1_c
+    per_mol_onehot_cg[2, 3] = 1 # SC2_c
+    per_mol_onehot_cg[3, 4] = 1 # SC3_c
+    per_mol_onehot_cg[4, 1] = 1 # BB_n
+    per_mol_onehot_cg[5, 2] = 1 # SC1_n
+    per_mol_onehot_cg[6, 3] = 1 # SC2_n
+    per_mol_onehot_cg[7, 4] = 1 # SC3_n
     return per_mol_onehot_cg
 
 
@@ -215,57 +221,57 @@ def build_internal_cg_onehot(tot_types):
     """
     Given a CG bead index, build the one-hot encoding of CG beads in the same molecule.
     This is specific for FF decoded from C-terminus to N-terminus.
-    Returns a list of encodings for all CG beads involving all other CG beads
+    Returns a list of encodings for all CG beads involving all other CG beads.
     (So each item in list is a NumPy array of size (7, tot_types)
     Order is always C_term_BB, C_term_SC... N_term_BB, N_term_SC...
-    with bead to be decoded left out
+    with bead to be decoded left out.
     """
-    base_onehot = np.zeros((8, tot_types))
-    base_onehot[0, 3] = 1
-    base_onehot[1:4, 5] = 1
-    base_onehot[4, 4] = 1
-    base_onehot[5:, 5] = 1
+    base_onehot = build_per_mol_cg_onehot(tot_types)
 
     c_bond = np.zeros(tot_types)
-    c_bond[6] = 1
-    sc_bond = np.zeros(tot_types)
-    sc_bond[8] = 1
+    c_bond[5] = 1
     n_bond = np.zeros(tot_types)
-    n_bond[7] = 1
+    n_bond[6] = 1
+    sc1_bond = np.zeros(tot_types)
+    sc1_bond[7] = 1
+    sc2_bond = np.zeros(tot_types)
+    sc2_bond[8] = 1
+    sc3_bond = np.zeros(tot_types)
+    sc3_bond[9] = 1
 
     c_BB = np.delete(base_onehot, 0, axis=0)
-    c_BB[0, :] = sc_bond
+    c_BB[0, :] = sc1_bond
     c_BB[3, :] = n_bond
 
     c_SC1 = np.delete(base_onehot, 1, axis=0)
     c_SC1[0, :] = c_bond
-    c_SC1[1, :] = sc_bond
-    c_SC1[2, :] = sc_bond
+    c_SC1[1, :] = sc2_bond
+    c_SC1[2, :] = sc3_bond
 
     c_SC2 = np.delete(base_onehot, 2, axis=0)
-    c_SC2[1, :] = sc_bond
-    c_SC2[2, :] = sc_bond
+    c_SC2[1, :] = sc1_bond
+    c_SC2[2, :] = sc3_bond
 
     c_SC3 = np.delete(base_onehot, 3, axis=0)
-    c_SC3[1, :] = sc_bond
-    c_SC3[2, :] = sc_bond
+    c_SC3[1, :] = sc1_bond
+    c_SC3[2, :] = sc2_bond
 
     n_BB = np.delete(base_onehot, 4, axis=0)
     n_BB[0, :] = c_bond
-    n_BB[4, :] = sc_bond
+    n_BB[4, :] = sc1_bond
 
     n_SC1 = np.delete(base_onehot, 5, axis=0)
     n_SC1[4, :] = n_bond
-    n_SC1[5, :] = sc_bond
-    n_SC1[6, :] = sc_bond
+    n_SC1[5, :] = sc2_bond
+    n_SC1[6, :] = sc3_bond
 
     n_SC2 = np.delete(base_onehot, 6, axis=0)
-    n_SC2[5, :] = sc_bond
-    n_SC2[6, :] = sc_bond
+    n_SC2[5, :] = sc1_bond
+    n_SC2[6, :] = sc3_bond
 
     n_SC3 = np.delete(base_onehot, 7, axis=0)
-    n_SC3[5, :] = sc_bond
-    n_SC3[6, :] = sc_bond
+    n_SC3[5, :] = sc1_bond
+    n_SC3[6, :] = sc2_bond
 
     return [c_BB, c_SC1, c_SC2, c_SC3, n_BB, n_SC1, n_SC2, n_SC3]
 
@@ -557,9 +563,13 @@ def create_inputs_for_mol(uni,
 
             # Keep track of all other CG coordinates
             this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
-            # Concatenate so (N_residues, N_atoms_per_residue, 3), then reshape so (N_CG_particles, 3)
+            # Concatenate so (N_residues, N_atoms_per_residue, 3)
+            this_other_cg = np.concatenate(this_other_cg, axis=1)
+            # Re-order so do C-terminal first, as expected by one-hot encoding
+            this_other_cg = this_other_cg[:, [4, 5, 6, 7, 0, 1, 2, 3], :]
+            # Reshape so (N_CG_particles, 3)
             # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
-            this_other_cg = np.reshape(np.concatenate(this_other_cg, axis=1), (-1, 3))
+            this_other_cg = np.reshape(this_other_cg, (-1, 3))
 
             # One-hot encoding for other AA coordinates
             this_other_aa_onehot = np.tile(single_mol_onehot, (len(this_rand_sel), 1))
