@@ -369,6 +369,16 @@ def fill_in_h_bonds_tf(partial_bat, h_inds, non_h_inds, h_bond_lengths):
     return filled_bat
 
 
+def wrap_coords_tf(ref, coords, box_dims):
+    """
+    Wraps coordinates periodically around a reference using box dimensions.
+    """
+    diffs = coords - ref
+    wrapped_diffs = diffs - box_dims * tf.round(diffs / box_dims)
+    wrapped_coords = wrapped_diffs + ref
+    return wrapped_coords
+
+
 def align_trajectory(uni, ref_cg_pos, mol_num=0):
     """
     Aligns trajectory around CG positions of reference molecule (mol_num)
