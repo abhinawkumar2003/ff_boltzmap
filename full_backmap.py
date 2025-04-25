@@ -16,7 +16,7 @@ import coord_transforms
 def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model_dir):
     build_data = (tf.zeros((1, 3), dtype=tf.float32),
                   tf.ones((1, 1, 3), dtype=tf.float32),
-                  tf.reshape(tf.cast(tf.range(37) < 1, tf.float32), (1, 1, -1)),
+                  tf.reshape(tf.cast(tf.range(38) < 1, tf.float32), (1, 1, -1)),
                  )
 
     model_str = '%s_%s'%(bead_str, coord_system)
@@ -132,7 +132,7 @@ class MolBackmapping(tf.Module):
 
     @tf.function(input_signature=(tf.TensorSpec(shape=[None, 8, 3], dtype=tf.float32),
                                   tf.TensorSpec(shape=[None, None, 3], dtype=tf.float32),
-                                  tf.TensorSpec(shape=[None, None, 37], dtype=tf.float32),
+                                  tf.TensorSpec(shape=[None, None, 38], dtype=tf.float32),
                                  )
                 )
     def __call__(self, cg_config, other_coords, other_onehot):
@@ -301,7 +301,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_
     n_frames = cg_coords.shape[0]
     if aa_coords is None:
         aa_coords = np.zeros((n_frames, 0, 3))
-        aa_onehot = np.zeros((n_frames, 0, 37))
+        aa_onehot = np.zeros((n_frames, 0, 38))
     elif aa_coords.shape[0] != n_frames:
         raise ValueError("Number of frames must match between cg_cords and aa_coords, but have %i and %i"%(n_frames, aa_coords.shape[0]))
 
@@ -323,7 +323,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_
         this_other_cg = np.concatenate([cg_coords[:, :ind, :, :], cg_coords[:, (ind+1):, :, :]], axis=1)
         this_other_cg_onehot = np.tile(per_mol_onehot_cg, (this_other_cg.shape[0], this_other_cg.shape[1], 1, 1))
         this_other_coords = np.concatenate([np.reshape(this_other_cg, (n_frames, -1, 3)), aa_coords] + decoded_coords, axis=1)
-        this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 37)), aa_onehot] + decoded_onehot, axis=1)
+        this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 38)), aa_onehot] + decoded_onehot, axis=1)
 
 #        # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
 #        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)

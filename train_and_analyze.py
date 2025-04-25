@@ -168,7 +168,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
 
         if masses is not None:
-            com_removal = make_com_removal_bijetor(masses)
+            com_removal = make_com_removal_bijector(masses)
             post_transform.bijectors.insert(0, com_removal) # Insert first, which is last bijection
 
         flow = vaemolsim.flows.RQSSplineMAF(
@@ -215,7 +215,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         scale_bi = tfp.bijectors.Scale(scales)
 
         if masses is not None:
-            com_removal = make_com_removal_bijetor(masses)
+            com_removal = make_com_removal_bijector(masses)
             bi = tfp.bijectors.Chain(bijectors=[com_removal, scale_bi])
         else:
             bi = scale_bi
@@ -268,8 +268,8 @@ def train_model(arg_list):
             val_files.append(f)
         else:
             train_files.append(f)
-    train_dset = tf_data_io.read_dataset(train_files, 37)
-    val_dset = tf_data_io.read_dataset(val_files, 37)
+    train_dset = tf_data_io.read_dataset(train_files, 38)
+    val_dset = tf_data_io.read_dataset(val_files, 38)
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
@@ -331,7 +331,7 @@ def analyze_single_model(arg_list):
     args = parser.parse_args(arg_list)
 
     # Read in data
-    dset = tf_data_io.read_dataset(args.data, 37)
+    dset = tf_data_io.read_dataset(args.data, 38)
     dset = dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     # Create a model

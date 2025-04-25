@@ -627,7 +627,7 @@ if __name__ == '__main__':
 
     # Prepare one-hot encodings
     # First just define number of CG types we will use
-    n_cg_types = 9
+    n_cg_types = 10
 
     # Prepare base one-hot encodings (for single FF molecule)
     # Start by pulling atom types from the force field, but only for first molecule (chain)
