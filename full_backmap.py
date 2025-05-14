@@ -163,17 +163,18 @@ class MolBackmapping(tf.Module):
             this_cg_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_cg[i], tf.float32), axis=0), [batch_shape, 1, 1])
 
             # Add coordinates and one-hot encodings decoded up to this point to CG configuration
-            if decoded_coords.size() != 0:
-                # Get all-atom one-hot encoding for previously backmapped atoms in this molecule
-                this_aa_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_aa[i], tf.float32), axis=0), [batch_shape, 1, 1])
+            if tf.not_equal(decoded_coords.size(), 0):
                 # Grab coordinates decoded up to this point
                 current_decoded = tf.transpose(decoded_coords.concat(), perm=[1, 0, 2])
-                # Stitch together
-                this_config = tf.concat([this_cg_config, current_decoded, other_coords], axis=1)
-                this_one_hot = tf.concat([this_cg_onehot, this_aa_onehot, other_onehot], axis=1)
             else:
-                this_config = tf.concat([this_cg_config, other_coords], axis=1)
-                this_one_hot = tf.concat([this_cg_onehot, other_onehot], axis=1)
+                current_decoded = tf.zeros([batch_shape, 0, 3])
+
+            #Get all-atom one-hot encoding for previously backmapped atoms in this molecule
+            this_aa_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_aa[i], tf.float32), axis=0), [batch_shape, 1, 1])
+
+            # Stitch together
+            this_config = tf.concat([this_cg_config, current_decoded, other_coords], axis=1)
+            this_one_hot = tf.concat([this_cg_onehot, this_aa_onehot, other_onehot], axis=1)
 
             # Grab reference CG location to decode
             this_ref = cg_config[:, i, :]
@@ -207,7 +208,7 @@ class MolBackmapping(tf.Module):
                     full_bat_sample = coord_transforms.fill_in_bat_tf(bat_with_h_sample, this_root_pos)
 
                 else:
-                    
+
                     # Fill in bonds involving hydrogens into non-root portion of BAT coordinates
                     bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample[:, 9:], *self.h_bond_info[i])
 
@@ -342,7 +343,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_
 #            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
 
         # Store result
-        decoded_coords.append(this_realigned_coords)
+        decoded_coords.append(this_decoded_coords)
         decoded_log_probs.append(this_decoded_log_probs.numpy())
         decoded_onehot.append(per_mol_onehot_aa)
 
@@ -387,7 +388,7 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     ref_cg_pos = cg_uni.trajectory[0].positions
 
     # Get info on one-hot encoding types
-    n_cg_types = 9
+    n_cg_types = 10
     a_types, unique_a_types, atom_type_dict = prep_inputs.get_unique_atom_types(mm_pdb)
     tot_types = n_cg_types + 2*len(unique_a_types)
 

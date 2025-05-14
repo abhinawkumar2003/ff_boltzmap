@@ -154,10 +154,10 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
 
         # Define base distribution
         # Switched to make simple, not based on embedding
-        latent_dist = tfp.distributions.DistributionLambda(make_distribution_fn=lambda t: 
-                    tfp.distributions.Blockwise([d(tf.ones((tf.shape(t)[0], 1)), tf.ones((tf.shape(t)[0], 1)))
+        latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t: 
+                    tfp.distributions.Blockwise([d(tf.ones((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
                                                  if (d == tfp.distributions.Kumaraswamy)
-                                                 else d(tf.zeros((tf.shape(t)[0], 1)), tf.ones((tf.shape(t)[0], 1)))
+                                                 else d(tf.zeros((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
                                                  for d in dists]
                                                  )
                                                 )
@@ -169,7 +169,8 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
 
         if masses is not None:
             com_removal = make_com_removal_bijector(masses)
-            post_transform.bijectors.insert(0, com_removal) # Insert first, which is last bijection
+            post_transform = tfp.bijectors.Chain(bijectors=post_transform.bijectors.insert(0, com_removal))
+            # Insert first, which is last bijection
 
         flow = vaemolsim.flows.RQSSplineMAF(
             num_blocks=3,  # Three RQS flows, middle with "random" ordering
@@ -179,7 +180,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                 'num_bins': 20,
                 'hidden_dim': hidden_dim,
                 'conditional': True,
-                'conditional_event_shape': embed_dim,
+                'conditional_event_shape': embed_dim+9, # For rotation equivariance, add 9 to embed_dim
             },
             batch_norm=False,  # Batch norm messes with fixed domain for periodic flows
             before_flow_transform=pre_transform,
@@ -188,8 +189,8 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
         # Ensure flow is built
         _ = decoder_dist.flow(
-            tf.ones([1, latent_dist.num_dofs]),
-            conditional_input=tf.ones([1, embed_dim])
+            tf.ones([1, len(dists)]),
+            conditional_input=tf.ones([1, embed_dim+9]) # For rotation equivariance, add 9 to embed_dim
         )
 
         # Directly provide embedding rather than mapping to initial parameters
@@ -273,8 +274,8 @@ def train_model(arg_list):
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(1000).ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
-    val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
+    train_dset = train_dset.shuffle(1000).ragged_batch(2, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
+    val_dset = val_dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
 
@@ -305,7 +306,7 @@ def train_model(arg_list):
                     ]
 
     # Fit the model
-    history = model.fit(train_dset, epochs=100, validation_data=val_dset, verbose=2, callbacks=callback_list)
+    history = model.fit(train_dset, epochs=10, validation_data=val_dset, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 
@@ -332,7 +333,7 @@ def analyze_single_model(arg_list):
 
     # Read in data
     dset = tf_data_io.read_dataset(args.data, 38)
-    dset = dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
+    dset = dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
 
     # Create a model
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)

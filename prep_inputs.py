@@ -297,7 +297,7 @@ def build_internal_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg
     internal_aa_onehot = []
     for i in range(len(aa_atom_names)):
         if i == 0:
-            internal_aa_onehot.append(np.array([]))
+            internal_aa_onehot.append(np.array([[]]*tot_types).T)
         else:
             internal_aa_onehot.append(np.vstack(base_onehot[:i]))
 
@@ -509,7 +509,7 @@ def create_inputs_for_mol(uni,
     all_other = []
     all_other_onehot = []
 
-    for i, frame in enumerate(uni.trajectory):
+    for i, frame in enumerate(uni.trajectory[:10]):
 
         # Want to align trajectory to the CG representation of chosen molecule to a fixed reference structure
         # Don't use alignment to AA reference since won't have that during decoding
@@ -563,12 +563,13 @@ def create_inputs_for_mol(uni,
 
             # Keep track of all other CG coordinates
             this_other_cg = [ag.center_of_mass(compound='residues')[:, None, :] for ag in other_cg_ags]
-            # Concatenate so (N_residues, N_atoms_per_residue, 3)
+            # Concatenate so (N_residues, N_beads_per_residue, 3)
             this_other_cg = np.concatenate(this_other_cg, axis=1)
+            # Reshape so (N_molecules, N_beads_per_molecule, 3)
+            this_other_cg = np.reshape(this_other_cg, (this_other_cg.shape[0]//2, -1, 3))
             # Re-order so do C-terminal first, as expected by one-hot encoding
             this_other_cg = this_other_cg[:, [4, 5, 6, 7, 0, 1, 2, 3], :]
             # Reshape so (N_CG_particles, 3)
-            # Do in this order to keep beads in each residue close together (easier for one-hot encoding)
             this_other_cg = np.reshape(this_other_cg, (-1, 3))
 
             # One-hot encoding for other AA coordinates
@@ -656,10 +657,10 @@ if __name__ == '__main__':
     # For each molecule index, loop over trajectory and collect data
     # Save that data to a separate TF dataset for each molecule
     rng = np.random.default_rng(seed=42)
-    for i in range(len(uni.segments)):
+    for i in range(2): #len(uni.segments)):
 
         # Get all input information for this molecule
-        cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs = create_inputs_for_mol(uni, i, per_mol_onehot_aa, per_mol_onehot_cg, internal_onehot_aa, internal_onehot_cg, ref_cg_pos, rng=rng)
+        box_dims, cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs = create_inputs_for_mol(uni, i, per_mol_onehot_aa, per_mol_onehot_cg, internal_onehot_aa, internal_onehot_cg, ref_cg_pos, rng=rng)
 
         # Package into a TF data format for each CG bead to decode
         # Note that SC beads on different residues can be combined for training and "other" coordinates
@@ -701,7 +702,7 @@ if __name__ == '__main__':
                 aa_pos_xyz[k][j] -= cg_pos[k][j]
                 # And the translational part of the BAT coordinates for the BB_c bead
                 if k == 0:
-                    aa_pos_bat[k][j, :3] -= cg_pos[k][j]
+                    aa_pos_bat[k][j, :3] -= cg_pos[k][j][0]
 
         save_labels = ['BB_c', 'SC1_c', 'SC2_c', 'SC3_c', 'BB_n', 'SC1_n', 'SC2_n', 'SC3_n'] 
 
