@@ -442,7 +442,6 @@ def create_inputs_for_mol(uni,
     single_cg_onehot,
     internal_aa_onehot,
     internal_cg_onehot,
-    ref_cg_pos,
     rng=np.random.default_rng(),
     ):
     """
@@ -462,8 +461,6 @@ def create_inputs_for_mol(uni,
         One-hot encodings for all other atoms in the molecule for each CG bead
     internal_cg_onehot : List of NumPy arrays
         One-hot encodings for all other CG beads in the molecule for each CG bead
-    ref_cg_pos : NumPy array
-        Reference positions for a CG FF molecule that will be used to align all frames
     rng : random number generated (default np.random.default_rng()
         Generates random numbers for selecting other molecules
 
@@ -509,7 +506,7 @@ def create_inputs_for_mol(uni,
     all_other = []
     all_other_onehot = []
 
-    for i, frame in enumerate(uni.trajectory[:10]):
+    for i, frame in enumerate(uni.trajectory):
 
         # Want to align trajectory to the CG representation of chosen molecule to a fixed reference structure
         # Don't use alignment to AA reference since won't have that during decoding
@@ -517,18 +514,6 @@ def create_inputs_for_mol(uni,
         # UPDATE: Only doing last part since including rotationally equivariant information in embedding
         # Instead, just center around CG bead of interest
         # So will do later without using atom groups
-#        this_cg_pos = np.array([a.center_of_mass() for a in mol_cg_ags])
-#         align_shift, align_rot = align_to_ref(this_cg_pos, ref_cg_pos)
-#        # Shift so molecule of interest is at the center of the periodic box
-#        # Really just CG bead of interest
-#        bbox_center = 0.5*all_ag.dimensions[:3]
-#        all_ag.translate(align_shift + bbox_center)
-#        # Wrap all molecules into the periodic box (really atoms, ignore keeping molecules whole)
-#        all_ag.wrap(compound='atoms')
-#        # Shift so molecule of interest is at the origin
-#        all_ag.translate(-bbox_center)
-#        # Rotate to align with the reference
-#        all_ag.rotate(align_rot)
 
         # Just need box dimensions
         box_dims.append(all_ag.dimensions[:3])
@@ -613,7 +598,6 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     pdb_file = args[0]
     traj_file = args[1]
-    cg_ref_file = args[2]
 
     # Load pdb file with OpenMM
     mm_pdb = mmapp.PDBFile(pdb_file)
@@ -621,10 +605,6 @@ if __name__ == '__main__':
 
     # Load trajectory with MDAnalysis universe
     uni = mda.Universe(mm_pdb.topology, traj_file)
-
-    # Load the CG reference file and get coordinates
-    cg_uni = mda.Universe(cg_ref_file)
-    ref_cg_pos = cg_uni.trajectory[0].positions
 
     # Prepare one-hot encodings
     # First just define number of CG types we will use
@@ -657,10 +637,10 @@ if __name__ == '__main__':
     # For each molecule index, loop over trajectory and collect data
     # Save that data to a separate TF dataset for each molecule
     rng = np.random.default_rng(seed=42)
-    for i in range(2): #len(uni.segments)):
+    for i in range(len(uni.segments)):
 
         # Get all input information for this molecule
-        box_dims, cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs = create_inputs_for_mol(uni, i, per_mol_onehot_aa, per_mol_onehot_cg, internal_onehot_aa, internal_onehot_cg, ref_cg_pos, rng=rng)
+        box_dims, cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs = create_inputs_for_mol(uni, i, per_mol_onehot_aa, per_mol_onehot_cg, internal_onehot_aa, internal_onehot_cg, rng=rng)
 
         # Package into a TF data format for each CG bead to decode
         # Note that SC beads on different residues can be combined for training and "other" coordinates

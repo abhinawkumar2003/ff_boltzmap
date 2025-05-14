@@ -290,7 +290,7 @@ def align_and_transform(cg_pos, ref_cg_pos, box_dims, other_pos):
     return new_cg_pos, new_other_pos, all_shifts, all_rots
 
 
-def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_mol_onehot_cg, mol_ids=None, aa_coords=None, aa_onehot=None):
+def backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_cg, mol_ids=None, aa_coords=None, aa_onehot=None):
     """
     Provided with a molecular backmapping class, a CG trajectory in the shape (N_frames, N_molecules, 8, 3),
     reference CG configuration, box dimensions,
@@ -326,21 +326,11 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_
         this_other_coords = np.concatenate([np.reshape(this_other_cg, (n_frames, -1, 3)), aa_coords] + decoded_coords, axis=1)
         this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 38)), aa_onehot] + decoded_onehot, axis=1)
 
-#        # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
-#        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)
-        # No longer needed with rotationally equivariant embeddings
-        # Only need to wrap other coords around CG bead of interest, but do for each bead decoded in mol_backmapping
-
         # Perform backmapping
         this_decoded_coords, this_decoded_log_probs = mol_backmapping(tf.cast(this_cg, tf.float32),
                                                                       tf.cast(this_other_coords, tf.float32),
                                                                       tf.cast(this_other_onehot, tf.float32)
                                                                      )
-
-#        # Undo alignment
-#        this_realigned_coords = np.zeros_like(this_decoded_coords.numpy())
-#        for i, mol_coords in enumerate(this_decoded_coords.numpy()):
-#            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
 
         # Store result
         decoded_coords.append(this_decoded_coords)
@@ -372,7 +362,7 @@ def load_bat_objs(bat_obj_dir):
     return bat_objs
 
 
-def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normalizing_flow, model_dir='./', bat_obj_dir='./'):
+def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, model_dir='./', bat_obj_dir='./'):
     """
     Starting with all-atom trajectory, converts to CG trajectory and backmapps all molecules.
     """
@@ -382,10 +372,6 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     mm_pdb = mmapp.PDBFile(aa_ref_pdb)
     mm_pdb = prep_inputs.modify_pdb_naming(mm_pdb)
     uni = mda.Universe(mm_pdb.topology, aa_traj_file)
-
-    # Load the CG reference file and get coordinates
-    cg_uni = mda.Universe(cg_ref_file)
-    ref_cg_pos = cg_uni.trajectory[0].positions
 
     # Get info on one-hot encoding types
     n_cg_types = 10
@@ -447,7 +433,7 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
                                     )
 
     # Perform backmapping
-    decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, per_mol_onehot_aa, per_mol_onehot_cg)
+    decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_cg)
 
     # Convert coordinate order so matches all-atom trajectory
     aa_indices = []

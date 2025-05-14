@@ -274,8 +274,8 @@ def train_model(arg_list):
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(1000).ragged_batch(2, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
-    val_dset = val_dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
+    train_dset = train_dset.shuffle(1000).ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
+    val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
 
@@ -306,7 +306,7 @@ def train_model(arg_list):
                     ]
 
     # Fit the model
-    history = model.fit(train_dset, epochs=10, validation_data=val_dset, verbose=2, callbacks=callback_list)
+    history = model.fit(train_dset, epochs=100, validation_data=val_dset, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 
@@ -333,7 +333,7 @@ def analyze_single_model(arg_list):
 
     # Read in data
     dset = tf_data_io.read_dataset(args.data, 38)
-    dset = dset.ragged_batch(2).prefetch(tf.data.AUTOTUNE)
+    dset = dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     # Create a model
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
