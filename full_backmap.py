@@ -16,7 +16,7 @@ import coord_transforms
 def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model_dir):
     build_data = (tf.zeros((1, 3), dtype=tf.float32),
                   tf.ones((1, 1, 3), dtype=tf.float32),
-                  tf.reshape(tf.cast(tf.range(37) < 1, tf.float32), (1, 1, -1)),
+                  tf.reshape(tf.cast(tf.range(38) < 1, tf.float32), (1, 1, -1)),
                  )
 
     model_str = '%s_%s'%(bead_str, coord_system)
@@ -25,6 +25,7 @@ def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model
                                          model_str,
                                          train_and_analyze.bead_embed[model_str],
                                          use_normalizing_flow,
+                                         masses=train_and_analyze.bead_atom_masses[model_str],
                                          **model_kwargs,
                                         )
     model.compile(tf.keras.optimizers.Adam(),
@@ -61,7 +62,7 @@ class MolBackmapping(tf.Module):
     Combines CG bead backmapping models in specific sequence for backmapping a whole molecule.
     """
 
-    def __init__(self, internal_onehot_aa, internal_onehot_cg, use_normalizing_flow, bat_objs=None, mol_cg_atom_names=None, model_kwargs={}, model_dir='./'):
+    def __init__(self, internal_onehot_aa, internal_onehot_cg, use_normalizing_flow, box_dims, bat_objs=None, mol_cg_atom_names=None, model_kwargs={}, model_dir='./'):
         """
         Initializes full, sequential backmapping model for an FF molecule.
         """
@@ -69,6 +70,9 @@ class MolBackmapping(tf.Module):
         # Store one-hot encoding information required
         self.internal_onehot_aa = internal_onehot_aa
         self.internal_onehot_cg = internal_onehot_cg
+
+        # Store box dimensions
+        self.box_dims = tf.cast(box_dims, tf.float32)
 
         # Check if this is XYZ or BAT backmapping
         if bat_objs is not None:
@@ -128,7 +132,7 @@ class MolBackmapping(tf.Module):
 
     @tf.function(input_signature=(tf.TensorSpec(shape=[None, 8, 3], dtype=tf.float32),
                                   tf.TensorSpec(shape=[None, None, 3], dtype=tf.float32),
-                                  tf.TensorSpec(shape=[None, None, 37], dtype=tf.float32),
+                                  tf.TensorSpec(shape=[None, None, 38], dtype=tf.float32),
                                  )
                 )
     def __call__(self, cg_config, other_coords, other_onehot):
@@ -159,20 +163,24 @@ class MolBackmapping(tf.Module):
             this_cg_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_cg[i], tf.float32), axis=0), [batch_shape, 1, 1])
 
             # Add coordinates and one-hot encodings decoded up to this point to CG configuration
-            if decoded_coords.size() != 0:
-                # Get all-atom one-hot encoding for previously backmapped atoms in this molecule
-                this_aa_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_aa[i], tf.float32), axis=0), [batch_shape, 1, 1])
+            if tf.not_equal(decoded_coords.size(), 0):
                 # Grab coordinates decoded up to this point
                 current_decoded = tf.transpose(decoded_coords.concat(), perm=[1, 0, 2])
-                # Stitch together
-                this_config = tf.concat([this_cg_config, current_decoded, other_coords], axis=1)
-                this_one_hot = tf.concat([this_cg_onehot, this_aa_onehot, other_onehot], axis=1)
             else:
-                this_config = tf.concat([this_cg_config, other_coords], axis=1)
-                this_one_hot = tf.concat([this_cg_onehot, other_onehot], axis=1)
+                current_decoded = tf.zeros([batch_shape, 0, 3])
+
+            #Get all-atom one-hot encoding for previously backmapped atoms in this molecule
+            this_aa_onehot = tf.tile(tf.expand_dims(tf.cast(self.internal_onehot_aa[i], tf.float32), axis=0), [batch_shape, 1, 1])
+
+            # Stitch together
+            this_config = tf.concat([this_cg_config, current_decoded, other_coords], axis=1)
+            this_one_hot = tf.concat([this_cg_onehot, this_aa_onehot, other_onehot], axis=1)
 
             # Grab reference CG location to decode
             this_ref = cg_config[:, i, :]
+
+            # Wrap coordinates around bead to backmap
+            this_config = coord_transforms.wrap_coords_tf(this_ref, this_config, self.box_dims)
 
             # Collect input
             this_input = (this_ref, this_config, this_one_hot)
@@ -200,12 +208,15 @@ class MolBackmapping(tf.Module):
                     full_bat_sample = coord_transforms.fill_in_bat_tf(bat_with_h_sample, this_root_pos)
 
                 else:
-                    
+
                     # Fill in bonds involving hydrogens into non-root portion of BAT coordinates
                     bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample[:, 9:], *self.h_bond_info[i])
 
+                    # Add CG bead location to translational portion of root DOFs
+                    bat_trans_root_sample = sample[:, :3] + this_ref
+
                     # Just re-attach predicted root degree of freedom portion
-                    full_bat_sample = tf.concat([sample[:, :9], bat_with_h_sample], axis=1)
+                    full_bat_sample = tf.concat([bat_trans_root_sample, sample[:, 3:9], bat_with_h_sample], axis=1)
 
                 # Go from BAT to XYZ
                 xyz_sample_from_bat = coord_transforms.bat_cartesian_tf(full_bat_sample, self.bat_obj_list[i])
@@ -217,6 +228,9 @@ class MolBackmapping(tf.Module):
                 
                 # Only reshape so (N_batch, N_atoms, 3)
                 xyz_sample = tf.reshape(sample, [batch_shape, -1, 3])
+
+                # For XYZ backmappings, add CG bead location
+                xyz_sample += this_ref
 
             # Add to decoded information
             decoded_log_probs = decoded_log_probs.write(i, prob)
@@ -276,7 +290,7 @@ def align_and_transform(cg_pos, ref_cg_pos, box_dims, other_pos):
     return new_cg_pos, new_other_pos, all_shifts, all_rots
 
 
-def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_onehot_aa, per_mol_onehot_cg, mol_ids=None, aa_coords=None, aa_onehot=None):
+def backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_cg, mol_ids=None, aa_coords=None, aa_onehot=None):
     """
     Provided with a molecular backmapping class, a CG trajectory in the shape (N_frames, N_molecules, 8, 3),
     reference CG configuration, box dimensions,
@@ -288,7 +302,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
     n_frames = cg_coords.shape[0]
     if aa_coords is None:
         aa_coords = np.zeros((n_frames, 0, 3))
-        aa_onehot = np.zeros((n_frames, 0, 37))
+        aa_onehot = np.zeros((n_frames, 0, 38))
     elif aa_coords.shape[0] != n_frames:
         raise ValueError("Number of frames must match between cg_cords and aa_coords, but have %i and %i"%(n_frames, aa_coords.shape[0]))
 
@@ -310,10 +324,7 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
         this_other_cg = np.concatenate([cg_coords[:, :ind, :, :], cg_coords[:, (ind+1):, :, :]], axis=1)
         this_other_cg_onehot = np.tile(per_mol_onehot_cg, (this_other_cg.shape[0], this_other_cg.shape[1], 1, 1))
         this_other_coords = np.concatenate([np.reshape(this_other_cg, (n_frames, -1, 3)), aa_coords] + decoded_coords, axis=1)
-        this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 37)), aa_onehot] + decoded_onehot, axis=1)
-
-        # Align this CG molecule to reference CG configuration for all frames and shift all coordinates around this
-        this_cg, this_other_coords, this_trans, this_rots = align_and_transform(this_cg, ref_cg_pos, box_dims, this_other_coords)
+        this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 38)), aa_onehot] + decoded_onehot, axis=1)
 
         # Perform backmapping
         this_decoded_coords, this_decoded_log_probs = mol_backmapping(tf.cast(this_cg, tf.float32),
@@ -321,13 +332,8 @@ def backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, box_dims, per_mol_oneho
                                                                       tf.cast(this_other_onehot, tf.float32)
                                                                      )
 
-        # Undo alignment
-        this_realigned_coords = np.zeros_like(this_decoded_coords.numpy())
-        for i, mol_coords in enumerate(this_decoded_coords.numpy()):
-            this_realigned_coords[i, ...] = this_rots[i].apply(mol_coords, inverse=True) - this_trans[i]
-
         # Store result
-        decoded_coords.append(this_realigned_coords)
+        decoded_coords.append(this_decoded_coords)
         decoded_log_probs.append(this_decoded_log_probs.numpy())
         decoded_onehot.append(per_mol_onehot_aa)
 
@@ -356,7 +362,7 @@ def load_bat_objs(bat_obj_dir):
     return bat_objs
 
 
-def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normalizing_flow, model_dir='./', bat_obj_dir='./'):
+def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, model_dir='./', bat_obj_dir='./'):
     """
     Starting with all-atom trajectory, converts to CG trajectory and backmapps all molecules.
     """
@@ -367,12 +373,8 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     mm_pdb = prep_inputs.modify_pdb_naming(mm_pdb)
     uni = mda.Universe(mm_pdb.topology, aa_traj_file)
 
-    # Load the CG reference file and get coordinates
-    cg_uni = mda.Universe(cg_ref_file)
-    ref_cg_pos = cg_uni.trajectory[0].positions
-
     # Get info on one-hot encoding types
-    n_cg_types = 9
+    n_cg_types = 10
     a_types, unique_a_types, atom_type_dict = prep_inputs.get_unique_atom_types(mm_pdb)
     tot_types = n_cg_types + 2*len(unique_a_types)
 
@@ -408,8 +410,9 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     # So flip to make consistent with decoding order
     cg_coords = cg_coords[:, :, [4, 5, 6, 7, 0, 1, 2, 3], :]
 
-    # Also need to flip per-molecule CG one-hot encoding
-    per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
+#    # Also need to flip per-molecule CG one-hot encoding
+#    per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
+    # Not anymore, since now flip when training as well so matches intention of one-hot encoding
 
     # Determine if need BAT objects loaded
     if coord_system == 'XYZ':
@@ -423,13 +426,14 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, cg_ref_file, coord_system, use_normal
     mol_backmapping = MolBackmapping([tf.cast(onehot, tf.float32) for onehot in internal_onehot_aa],
                                      [tf.cast(onehot, tf.float32) for onehot in internal_onehot_cg],
                                      use_normalizing_flow,
+                                     aa_ag.dimensions[:3],
                                      bat_objs=bat_objs,
                                      mol_cg_atom_names=aa_atom_names,
                                      model_dir=model_dir,
                                     )
 
     # Perform backmapping
-    decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, ref_cg_pos, aa_ag.dimensions, per_mol_onehot_aa, per_mol_onehot_cg)
+    decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_cg)
 
     # Convert coordinate order so matches all-atom trajectory
     aa_indices = []

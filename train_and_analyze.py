@@ -63,9 +63,55 @@ bead_embed = {'BB_c_XYZ': 50,
               'BB_n_BAT': 50,
             }
 
+# Also need masses so can remove COM with bijectory for XYZ backmapping models
+# Don't like hard-coding, but may work ok for this project
+bead_atom_masses = {'BB_c_XYZ': [14.007, 12.011, 15.999, 12.011, 1.008, 1.008, 15.999],
+                    'BB_c_BAT': None,
+                    'SC1_XYZ': [12.011, 1.008, 1.008, 12.011, 12.011, 1.008],
+                    'SC1_BAT': None,
+                    'SC2_XYZ': [12.011, 1.008, 12.011, 1.008],
+                    'SC2_BAT': None,
+                    'SC3_XYZ': [12.011, 1.008, 12.011, 1.008],
+                    'SC3_BAT': None,
+                    'BB_n_XYZ': [14.007, 1.008, 1.008, 12.011, 15.999, 12.011, 1.008, 1.008],
+                    'BB_n_BAT': None,
+                   }
 
-def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow, 
-                cutoff=10.0, num_particles=150, hidden_dim=100):
+
+def make_com_removal_bijector(masses, dim=3):
+    """
+    Given a numpy array or list of masses of each atom, returns bijector that removes
+    COM location of a set of coordinates assuming coordinates are in order:
+    x1, y1, z1, x2, y2, z3, etc.
+    (reshapable from N_batch x N_atoms*3 to N_batch x N_atoms x 3)
+    dim is dimension (default 3 for 3D)
+    """
+    masses = np.array(masses)
+
+    # Compute weights
+    weights = masses / np.sum(masses)
+
+    # Get number of atoms
+    n_atoms = len(masses)
+
+    # Build transformation matrix that will remove COM position
+    single_atom_mat = np.zeros((dim, dim*n_atoms))
+    for i in range(dim):
+        single_atom_mat[i, i::dim] = weights
+
+    mat = np.eye(dim*n_atoms) - np.tile(single_atom_mat, (n_atoms, 1))
+
+    # Compute LU decomposition with Tensorflow
+    lu, p = tf.linalg.lu(tf.cast(mat, tf.float32))
+
+    # Create bijector
+    bijector = tfp.bijectors.ScaleMatvecLU(lu, p)
+
+    return bijector
+
+
+def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
+                masses=None, cutoff=10.0, num_particles=150, hidden_dim=100):
     """
     Defines a unified model that can switch between using bijectors or normalizing flows for decoding.
 
@@ -81,6 +127,9 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         Dimensionality of the embedding space.
     use_normalizing_flow : bool, optional
         Whether to use normalizing flows (default is True).
+    masses : np.array-like
+        Masses of atoms - if provided, will apply bijector
+        to remove COM after flow (or just after distribution if no flow)
     cutoff : float, optional
         Cutoff distance for neighbor selection (default is 10.0).
     num_particles : int, optional
@@ -95,21 +144,34 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
     """
     # Define distance-based embedding
     mask_dist = vaemolsim.mappings.DistanceSelection(cutoff, num_particles)
-    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=hidden_dim)
+    particle_embed = vaemolsim.mappings.ParticleEmbedding(embed_dim, hidden_dim=hidden_dim, rot_eq=True)
     mask_and_embed = vaemolsim.mappings.LocalParticleDescriptors(mask_dist, particle_embed)
-
-    # Define the base distribution
-    latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
 
     if use_normalizing_flow.lower() == 'true':
 
         print("Using Normalized flow based model")
         print(f"use_normalizing_flow is: {use_normalizing_flow}")
 
+        # Define base distribution
+        # Switched to make simple, not based on embedding
+        latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t: 
+                    tfp.distributions.Blockwise([d(tf.ones((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
+                                                 if (d == tfp.distributions.Kumaraswamy)
+                                                 else d(tf.zeros((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
+                                                 for d in dists]
+                                                 )
+                                                )
+
 
         # Define flow-based decoder
         pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
         post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
+
+        if masses is not None:
+            com_removal = make_com_removal_bijector(masses)
+            post_transform = tfp.bijectors.Chain(bijectors=post_transform.bijectors.insert(0, com_removal))
+            # Insert first, which is last bijection
+
         flow = vaemolsim.flows.RQSSplineMAF(
             num_blocks=3,  # Three RQS flows, middle with "random" ordering
             order_seed=42,  # Setting seed makes order deterministic (so can load weights)
@@ -118,7 +180,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                 'num_bins': 20,
                 'hidden_dim': hidden_dim,
                 'conditional': True,
-                'conditional_event_shape': embed_dim,
+                'conditional_event_shape': embed_dim+9, # For rotation equivariance, add 9 to embed_dim
             },
             batch_norm=False,  # Batch norm messes with fixed domain for periodic flows
             before_flow_transform=pre_transform,
@@ -127,11 +189,19 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         decoder_dist = vaemolsim.dists.FlowedDistribution(flow, latent_dist)
         # Ensure flow is built
         _ = decoder_dist.flow(
-            tf.ones([1, latent_dist.num_dofs]),
-            conditional_input=tf.ones([1, embed_dim])
+            tf.ones([1, len(dists)]),
+            conditional_input=tf.ones([1, embed_dim+9]) # For rotation equivariance, add 9 to embed_dim
         )
+
+        # Directly provide embedding rather than mapping to initial parameters
+        # So mapping function is identity
+        map_embed_to_dist = tf.keras.layers.Identity()
+
     else:
         print("Using Standard model")
+
+        # Define the base distribution
+        latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
 
         # Define bijector-based decoder
         def scalefunc(domain, bead_spec):
@@ -143,15 +213,22 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
             return scales
         
         scales = scalefunc(flow_domains[0], bead_spec)
-        bi = tfp.bijectors.Scale(scales)
+        scale_bi = tfp.bijectors.Scale(scales)
+
+        if masses is not None:
+            com_removal = make_com_removal_bijector(masses)
+            bi = tfp.bijectors.Chain(bijectors=[com_removal, scale_bi])
+        else:
+            bi = scale_bi
+
         decoder_dist = vaemolsim.dists.BijectedDistribution(bi, dist=latent_dist)
 
-    # Map embedding to distribution parameters
-    map_embed_to_dist = vaemolsim.mappings.FCDeepNN(
-        decoder_dist.params_size(),
-        hidden_dim=hidden_dim,
-        batch_norm=False,
-    )
+        # Map embedding to distribution parameters
+        map_embed_to_dist = vaemolsim.mappings.FCDeepNN(
+            decoder_dist.params_size(),
+            hidden_dim=hidden_dim,
+            batch_norm=False,
+        )
 
     # Create decoder
     decoder = vaemolsim.models.MappingToDistribution(decoder_dist, mapping=map_embed_to_dist, name='decoder')
@@ -192,8 +269,8 @@ def train_model(arg_list):
             val_files.append(f)
         else:
             train_files.append(f)
-    train_dset = tf_data_io.read_dataset(train_files, 37)
-    val_dset = tf_data_io.read_dataset(val_files, 37)
+    train_dset = tf_data_io.read_dataset(train_files, 38)
+    val_dset = tf_data_io.read_dataset(val_files, 38)
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
@@ -210,6 +287,7 @@ def train_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        masses=bead_atom_masses[bead_spec],
                        )
 
     # Set optimizer and compile
@@ -254,7 +332,7 @@ def analyze_single_model(arg_list):
     args = parser.parse_args(arg_list)
 
     # Read in data
-    dset = tf_data_io.read_dataset(args.data, 37)
+    dset = tf_data_io.read_dataset(args.data, 38)
     dset = dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     # Create a model
@@ -266,6 +344,7 @@ def analyze_single_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        masses=bead_atom_masses[bead_spec],
                        )
 
     # Compile and pass data to build
