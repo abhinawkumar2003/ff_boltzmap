@@ -14,7 +14,7 @@ import tf_data_io
 forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 
 # Define initial atoms for BAT objects
-init_atom_names = ['O', 'O', 'CA', 'CB'] + ['C', 'O', 'CA', 'CB']
+init_atom_names = ['O', 'O', 'CA', 'CB'] + ['N', 'O', 'CA', 'CB']
 
 # Define atoms to be selected in each CG bead
 bb_atom_names = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT']
@@ -191,18 +191,18 @@ def build_per_mol_cg_onehot(tot_types):
     Remember that there are really only 3 MARTINI bead types, but SC1, SC2, and SC3 all
     involve different all-atom beads, so give different one-hot encodings to distinguish.
     Since only have other molecules (not same as target), will only make use of first five.
-    Order is for C-terminal backbone, then sidechain, then N-terminal backbone and sidechain.
-    Within one-hot types (along row), order is C-terminal BB, N_terminal BB, SC1, SC2, SC3.
+    Order is for N-terminal backbone, then sidechain, then C-terminal backbone and sidechain.
+    Within one-hot types (along row), order is N-terminal BB, C_terminal BB, SC1, SC2, SC3.
     """
     per_mol_onehot_cg = np.zeros((8, tot_types))
-    per_mol_onehot_cg[0, 0] = 1 # BB_c
-    per_mol_onehot_cg[1, 2] = 1 # SC1_c
-    per_mol_onehot_cg[2, 3] = 1 # SC2_c
-    per_mol_onehot_cg[3, 4] = 1 # SC3_c
-    per_mol_onehot_cg[4, 1] = 1 # BB_n
-    per_mol_onehot_cg[5, 2] = 1 # SC1_n
-    per_mol_onehot_cg[6, 3] = 1 # SC2_n
-    per_mol_onehot_cg[7, 4] = 1 # SC3_n
+    per_mol_onehot_cg[0, 0] = 1 # BB_n
+    per_mol_onehot_cg[1, 2] = 1 # SC1_n
+    per_mol_onehot_cg[2, 3] = 1 # SC2_n
+    per_mol_onehot_cg[3, 4] = 1 # SC3_n
+    per_mol_onehot_cg[4, 1] = 1 # BB_c
+    per_mol_onehot_cg[5, 2] = 1 # SC1_c
+    per_mol_onehot_cg[6, 3] = 1 # SC2_c
+    per_mol_onehot_cg[7, 4] = 1 # SC3_c
     return per_mol_onehot_cg
 
 
@@ -220,18 +220,18 @@ def build_per_mol_aa_onehot(a_types, unique_a_types, n_cg_types, tot_types):
 def build_internal_cg_onehot(tot_types):
     """
     Given a CG bead index, build the one-hot encoding of CG beads in the same molecule.
-    This is specific for FF decoded from C-terminus to N-terminus.
+    This is specific for FF decoded from N-terminus to C-terminus.
     Returns a list of encodings for all CG beads involving all other CG beads.
     (So each item in list is a NumPy array of size (7, tot_types)
-    Order is always C_term_BB, C_term_SC... N_term_BB, N_term_SC...
+    Order is always N_term_BB, N_term_SC... C_term_BB, C_term_SC...
     with bead to be decoded left out.
     """
     base_onehot = build_per_mol_cg_onehot(tot_types)
 
-    c_bond = np.zeros(tot_types)
-    c_bond[5] = 1
     n_bond = np.zeros(tot_types)
-    n_bond[6] = 1
+    n_bond[5] = 1
+    c_bond = np.zeros(tot_types)
+    c_bond[6] = 1
     sc1_bond = np.zeros(tot_types)
     sc1_bond[7] = 1
     sc2_bond = np.zeros(tot_types)
@@ -239,41 +239,41 @@ def build_internal_cg_onehot(tot_types):
     sc3_bond = np.zeros(tot_types)
     sc3_bond[9] = 1
 
-    c_BB = np.delete(base_onehot, 0, axis=0)
-    c_BB[0, :] = sc1_bond
-    c_BB[3, :] = n_bond
+    n_BB = np.delete(base_onehot, 0, axis=0)
+    n_BB[0, :] = sc1_bond
+    n_BB[3, :] = c_bond
 
-    c_SC1 = np.delete(base_onehot, 1, axis=0)
-    c_SC1[0, :] = c_bond
-    c_SC1[1, :] = sc2_bond
-    c_SC1[2, :] = sc3_bond
+    n_SC1 = np.delete(base_onehot, 1, axis=0)
+    n_SC1[0, :] = n_bond
+    n_SC1[1, :] = sc2_bond
+    n_SC1[2, :] = sc3_bond
 
-    c_SC2 = np.delete(base_onehot, 2, axis=0)
-    c_SC2[1, :] = sc1_bond
-    c_SC2[2, :] = sc3_bond
+    n_SC2 = np.delete(base_onehot, 2, axis=0)
+    n_SC2[1, :] = sc1_bond
+    n_SC2[2, :] = sc3_bond
 
-    c_SC3 = np.delete(base_onehot, 3, axis=0)
-    c_SC3[1, :] = sc1_bond
-    c_SC3[2, :] = sc2_bond
+    n_SC3 = np.delete(base_onehot, 3, axis=0)
+    n_SC3[1, :] = sc1_bond
+    n_SC3[2, :] = sc2_bond
 
-    n_BB = np.delete(base_onehot, 4, axis=0)
-    n_BB[0, :] = c_bond
-    n_BB[4, :] = sc1_bond
+    c_BB = np.delete(base_onehot, 4, axis=0)
+    c_BB[0, :] = n_bond
+    c_BB[4, :] = sc1_bond
 
-    n_SC1 = np.delete(base_onehot, 5, axis=0)
-    n_SC1[4, :] = n_bond
-    n_SC1[5, :] = sc2_bond
-    n_SC1[6, :] = sc3_bond
+    c_SC1 = np.delete(base_onehot, 5, axis=0)
+    c_SC1[4, :] = c_bond
+    c_SC1[5, :] = sc2_bond
+    c_SC1[6, :] = sc3_bond
 
-    n_SC2 = np.delete(base_onehot, 6, axis=0)
-    n_SC2[5, :] = sc1_bond
-    n_SC2[6, :] = sc3_bond
+    c_SC2 = np.delete(base_onehot, 6, axis=0)
+    c_SC2[5, :] = sc1_bond
+    c_SC2[6, :] = sc3_bond
 
-    n_SC3 = np.delete(base_onehot, 7, axis=0)
-    n_SC3[5, :] = sc1_bond
-    n_SC3[6, :] = sc2_bond
+    c_SC3 = np.delete(base_onehot, 7, axis=0)
+    c_SC3[5, :] = sc1_bond
+    c_SC3[6, :] = sc2_bond
 
-    return [c_BB, c_SC1, c_SC2, c_SC3, n_BB, n_SC1, n_SC2, n_SC3]
+    return [n_BB, n_SC1, n_SC2, n_SC3, c_BB, c_SC1, c_SC2, c_SC3]
 
 
 def build_internal_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types):
@@ -328,10 +328,10 @@ def get_atom_names_per_cg(uni,
     # And for BAT coordinate conversion
     mol_cg_ags = []
     bat_ags = []
-    # Note working from C-terminus to N-terminus to make applying BAT from MDAnalysis easier
-    # To decode molecule, will do one residue at a time, C-terminus to N-terminus
+    # Note working from N-terminus to C-terminus
+    # To decode molecule, will do one residue at a time, N-terminus to C-terminus
     # Could also see backbone, then sidechains, which would just change order in *_ags lists
-    for r in range(len(mol_aa_ag.residues) - 1, -1, -1):
+    for r in range(len(mol_aa_ag.residues)):
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str))
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str))
@@ -373,21 +373,21 @@ def build_atom_groups(uni,
     # And for BAT coordinate conversion
     mol_cg_ags = []
     bat_ags = []
-    # Note working from C-terminus to N-terminus to make applying BAT from MDAnalysis easier
-    # To decode molecule, will do one residue at a time, C-terminus to N-terminus
+    # Note working from N-terminus to C-terminus
+    # To decode molecule, will do one residue at a time, N-terminus to C-terminus
     # Could also see backbone, then sidechains, which would just change order in *_ags lists
-    for r in range(len(mol_aa_ag.residues) - 1, -1, -1):
+    for r in range(len(mol_aa_ag.residues)):
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str))
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str))
         mol_cg_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str))
-        if r == len(mol_aa_ag.residues) - 1:
-            # For C-terminal residue, will include position of root atom as training prediction
+        if r == 0:
+            # For N-terminal residue, will include position of root atom as training prediction
             bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
         else:
-            # For N-terminal residue (or others in between if had them), use previous residue for root atoms
-            # Note order to make atom selection (with sorted=False) work for selecting previous C as root atom
-            bat_ags.append(mol_aa_ag.residues[r+1].atoms.select_atoms('name C or name CA or name N')
+            # For C-terminal residue (or others in between if had them), use previous residue for root atoms
+            # Note order to make atom selection (with sorted=False) work for selecting previous CA as root atom
+            bat_ags.append(mol_aa_ag.residues[r-1].atoms.select_atoms('name C or name CA or name N')
                            + mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
         # Use O, C, CA as root for SC1
         bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str + ' or name ' + ' or name '.join(['O', 'C', 'CA'])))
@@ -506,7 +506,7 @@ def create_inputs_for_mol(uni,
     all_other = []
     all_other_onehot = []
 
-    for i, frame in enumerate(uni.trajectory):
+    for i, frame in enumerate(uni.trajectory[:10]):
 
         # Want to align trajectory to the CG representation of chosen molecule to a fixed reference structure
         # Don't use alignment to AA reference since won't have that during decoding
@@ -552,8 +552,8 @@ def create_inputs_for_mol(uni,
             this_other_cg = np.concatenate(this_other_cg, axis=1)
             # Reshape so (N_molecules, N_beads_per_molecule, 3)
             this_other_cg = np.reshape(this_other_cg, (this_other_cg.shape[0]//2, -1, 3))
-            # Re-order so do C-terminal first, as expected by one-hot encoding
-            this_other_cg = this_other_cg[:, [4, 5, 6, 7, 0, 1, 2, 3], :]
+            # # Re-order so do C-terminal first, as expected by one-hot encoding
+            # this_other_cg = this_other_cg[:, [4, 5, 6, 7, 0, 1, 2, 3], :]
             # Reshape so (N_CG_particles, 3)
             this_other_cg = np.reshape(this_other_cg, (-1, 3))
 
@@ -575,14 +575,14 @@ def create_inputs_for_mol(uni,
         this_struc = bat_ags[j].atoms.convert_to('PARMED')
         this_uni = mda.Universe(this_struc, np.array(aa_xyz_for_bat[j]))
         this_ag = this_uni.select_atoms('all')
-        # sorted=False so that get first atom in selection - mostly won't matter except for non-C-terminal backbone beads
+        # sorted=False so that get first atom in selection - mostly won't matter except for non-N-terminal backbone beads
         this_init = this_ag.select_atoms('name %s'%init_atom_names[j], sorted=False).atoms[0]
         this_bat = BAT(this_ag, initial_atom=this_init)
         this_bat.run()
         bat_objs.append(this_bat)
         # Remove bonds involving hydrogen (will be constrained)
         # Note that this ignores root atoms in indices
-        # So need to exclude first 9 DOFs unless this is for the backbone C-terminal bead
+        # So need to exclude first 9 DOFs unless this is for the backbone N-terminal bead
         h_inds, non_h_inds, hb_lengths = get_h_bond_info(this_bat)
         non_root_pos = this_bat.results.bat[:, 9:][:, non_h_inds]
         if j == 0:
@@ -637,7 +637,7 @@ if __name__ == '__main__':
     # For each molecule index, loop over trajectory and collect data
     # Save that data to a separate TF dataset for each molecule
     rng = np.random.default_rng(seed=42)
-    for i in range(len(uni.segments)):
+    for i in range(2): #len(uni.segments)):
 
         # Get all input information for this molecule
         box_dims, cg_pos, cg_onehot, aa_pos_xyz, aa_pos_bat, aa_onehot, all_other, all_other_onehot, bat_objs = create_inputs_for_mol(uni, i, per_mol_onehot_aa, per_mol_onehot_cg, internal_onehot_aa, internal_onehot_cg, rng=rng)
@@ -684,7 +684,7 @@ if __name__ == '__main__':
                 if k == 0:
                     aa_pos_bat[k][j, :3] -= cg_pos[k][j][0]
 
-        save_labels = ['BB_c', 'SC1_c', 'SC2_c', 'SC3_c', 'BB_n', 'SC1_n', 'SC2_n', 'SC3_n'] 
+        save_labels = ['BB_n', 'SC1_n', 'SC2_n', 'SC3_n', 'BB_c', 'SC1_c', 'SC2_c', 'SC3_c'] 
 
         # Save for XYZ targets 
         for j, label in enumerate(save_labels):

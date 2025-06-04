@@ -41,7 +41,7 @@ def get_bat_to_xyz_order(bat_obj, xyz_atom_group_names, resid):
     Given a MDAnalysis BAT object and a list of names in the XYZ atom group, identifies how Cartesian coordinates output
     by the BAT object can be converted to the atom order expected in an atom group for the corresponding
     CG bead.
-    Need resid to break duplicate atom names (like with BB_n).
+    Need resid to break duplicate atom names (like with BB_c).
     """
     bat_names_resids = [(a.name, a.resid) for a in bat_obj._ag.atoms]
     convert_indices = [bat_names_resids.index((n, resid)) for n in xyz_atom_group_names]
@@ -90,15 +90,15 @@ class MolBackmapping(tf.Module):
             self.bat_to_xyz_inds = []
             self.h_bond_info = []
             for i in range(len(bat_objs)):
-                # Will have duplicate atom names when working with BB_n, so need to specify which resid to select
+                # Will have duplicate atom names when working with BB_c, so need to specify which resid to select
                 if i < 4:
-                    this_resid = 2
-                else:
                     this_resid = 1
+                else:
+                    this_resid = 2
                 self.bat_to_xyz_inds.append(get_bat_to_xyz_order(bat_objs[i], mol_cg_atom_names[i], this_resid))
                 self.h_bond_info.append(prep_inputs.get_h_bond_info(bat_objs[i]))
 
-            # Also need to find root atom indices from a previous decoded bead (if not BB_c)
+            # Also need to find root atom indices from a previous decoded bead (if not BB_n)
             # Know mapping of which previous CG indices needed for current
             self.prev_cg_inds = [[None], [0], [0, 1], [1], [0], [4], [4, 5], [5]]
             self.prev_root_inds = [[], ]
@@ -121,14 +121,14 @@ class MolBackmapping(tf.Module):
         # Or provide tool to first compile and build models for specific cases
         # then generic "sequential model" for performing backmappings sequentially
         # At some point, even automated for any molecule with trained CG beads
-        BB_c = load_model('BB_c', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        BB_n = load_model('BB_n', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         SC1 = load_model('SC1', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         SC2 = load_model('SC2', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         SC3 = load_model('SC3', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
-        BB_n = load_model('BB_n', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        BB_c = load_model('BB_c', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
 
         # Need to create list specifying order of sequence for backmapping
-        self.model_sequence = [BB_c, SC1, SC2, SC3, BB_n, SC1, SC2, SC3]
+        self.model_sequence = [BB_n, SC1, SC2, SC3, BB_c, SC1, SC2, SC3]
 
     @tf.function(input_signature=(tf.TensorSpec(shape=[None, 8, 3], dtype=tf.float32),
                                   tf.TensorSpec(shape=[None, None, 3], dtype=tf.float32),
@@ -247,7 +247,7 @@ class MolBackmapping(tf.Module):
 
 def build_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types):
     """
-    Need unique version of this to get atom order correct when backmapping from C to N terminus
+    Need unique version of this to get atom order correct when backmapping
     """
     base_onehot = []
     for name_list in aa_atom_names:
@@ -348,9 +348,9 @@ def backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_c
 
 def load_bat_objs(bat_obj_dir):
     """
-    Loads BAT objects in backmapping order [BB_c, SC1_c, SC2_c, SC3_c, BB_n, SC1_n, SC2_n, SC3_n]
+    Loads BAT objects in backmapping order [BB_n, SC1_n, SC2_n, SC3_n, BB_c, SC1_c, SC2_c, SC3_c]
     """
-    bead_strs = ['BB_c', 'SC1_c', 'SC2_c', 'SC3_c', 'BB_n', 'SC1_n', 'SC2_n', 'SC3_n']
+    bead_strs = ['BB_n', 'SC1_n', 'SC2_n', 'SC3_n', 'BB_c', 'SC1_c', 'SC2_c', 'SC3_c']
     bat_objs = []
 
     for s in bead_strs:
@@ -407,8 +407,8 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, m
     cg_coords = np.reshape(cg_coords, (cg_coords.shape[0], -1, 8, 3))
 
     # Note that the order will be N-terminal residue CG beads, then C-terminal
-    # So flip to make consistent with decoding order
-    cg_coords = cg_coords[:, :, [4, 5, 6, 7, 0, 1, 2, 3], :]
+    # So flip to make consistent with decoding order - no need if go N- to C-terminal
+    # cg_coords = cg_coords[:, :, [4, 5, 6, 7, 0, 1, 2, 3], :]
 
 #    # Also need to flip per-molecule CG one-hot encoding
 #    per_mol_onehot_cg = per_mol_onehot_cg[[4, 5, 6, 7, 0, 1, 2, 3], :]
@@ -439,7 +439,7 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, m
     aa_indices = []
     for i in range(len(uni.segments)):
         mol_aa_ag = uni.select_atoms('segid %i'%i)
-        for r in range(len(mol_aa_ag.residues) - 1, -1, -1):
+        for r in range(len(mol_aa_ag.residues)):
             aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str).indices)
             aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str).indices)
             aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str).indices)
