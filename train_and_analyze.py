@@ -154,14 +154,32 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
 
         # Define base distribution
         # Switched to make simple, not based on embedding
-        latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t: 
-                    tfp.distributions.Blockwise([d(tf.ones((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
-                                                 if (d == tfp.distributions.Kumaraswamy)
-                                                 else d(tf.zeros((tf.shape(t)[0],)), tf.ones((tf.shape(t)[0],)))
-                                                 for d in dists]
+        # But does make it's construction more complicated
+        # Need to ensure using relevant parameters in relevant domain
+        # So set up for each distribution and flow domain specifically
+        latent_p1 = []  # Will mostly be means
+        latent_p2 = []  # Will mostly be scales or standard deviations
+        for i in range(len(dists)):
+            if dists[i] == tfp.distributions.Kumaraswamy:
+                latent_p1.append(1.0)
+                latent_p2.append(1.0)
+            elif dists[i] == tfp.distributions.Normal:
+                this_domain = flow_domains[0][i]
+                this_mean = 0.5*(this_domain[0] + this_domain[1])
+                # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
+                this_std = np.abs(this_domain[1] - this_domain[0]) / 20
+                latent_p1.append(this_mean)
+                latent_p2.append(this_std)
+            else:
+                # Only catches VonMises for now
+                latent_p1.append(0.0)
+                latent_p2.append(1.0)
+
+        latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t:
+                    tfp.distributions.Blockwise([d(p1*tf.ones((tf.shape(t)[0],)), p2*tf.ones((tf.shape(t)[0],)))
+                                                 for d, p1, p2 in zip(dists, latent_p1, latent_p2)]
                                                  )
                                                 )
-
 
         # Define flow-based decoder
         pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
@@ -169,8 +187,10 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
 
         if masses is not None:
             com_removal = make_com_removal_bijector(masses)
-            post_transform = tfp.bijectors.Chain(bijectors=post_transform.bijectors.insert(0, com_removal))
+            bij_list = post_transform.bijectors
             # Insert first, which is last bijection
+            bij_list.insert(0, com_removal)
+            post_transform = tfp.bijectors.Chain(bijectors=bij_list)
 
         flow = vaemolsim.flows.RQSSplineMAF(
             num_blocks=3,  # Three RQS flows, middle with "random" ordering
