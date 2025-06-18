@@ -177,7 +177,7 @@ class MolBackmapping(tf.Module):
             this_one_hot = tf.concat([this_cg_onehot, this_aa_onehot, other_onehot], axis=1)
 
             # Grab reference CG location to decode
-            this_ref = cg_config[:, i, :]
+            this_ref = tf.gather(cg_config, [i,], axis=1)
 
             # Wrap coordinates around bead to backmap
             this_config = coord_transforms.wrap_coords_tf(this_ref, this_config, self.box_dims)
@@ -213,7 +213,7 @@ class MolBackmapping(tf.Module):
                     bat_with_h_sample = coord_transforms.fill_in_h_bonds_tf(sample[:, 9:], *self.h_bond_info[i])
 
                     # Add CG bead location to translational portion of root DOFs
-                    bat_trans_root_sample = sample[:, :3] + this_ref
+                    bat_trans_root_sample = sample[:, :3] + this_ref[:, 0, :]
 
                     # Just re-attach predicted root degree of freedom portion
                     full_bat_sample = tf.concat([bat_trans_root_sample, sample[:, 3:9], bat_with_h_sample], axis=1)
@@ -436,16 +436,17 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, m
     decoded_aa_coords, decoded_log_probs = backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_cg)
 
     # Convert coordinate order so matches all-atom trajectory
-    aa_indices = []
+    rev_aa_indices = []
     for i in range(len(uni.segments)):
         mol_aa_ag = uni.select_atoms('segid %i'%i)
         for r in range(len(mol_aa_ag.residues)):
-            aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str).indices)
-            aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str).indices)
-            aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str).indices)
-            aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str).indices)
 
-    aa_indices = np.concatenate(aa_indices, axis=0)
+    rev_aa_indices = np.concatenate(aa_indices, axis=0)
+    aa_indices = np.argsort(rev_aa_indices)
     decoded_aa_coords = np.reshape(decoded_aa_coords, (decoded_aa_coords.shape[0], -1, 3))
     decoded_aa_coords = decoded_aa_coords[:, aa_indices, :]
 
