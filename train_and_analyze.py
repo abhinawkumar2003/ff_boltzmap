@@ -289,12 +289,15 @@ def train_model(arg_list):
             val_files.append(f)
         else:
             train_files.append(f)
+    # Randomize order of training files
+    train_rng = np.random.default_rng()
+    train_rng.shuffle(train_files) # Shuffles in place
     train_dset = tf_data_io.read_dataset(train_files, 38)
     val_dset = tf_data_io.read_dataset(val_files, 38)
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(1000).ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
+    train_dset = train_dset.shuffle(2000).ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
     val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
