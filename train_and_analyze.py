@@ -111,7 +111,7 @@ def make_com_removal_bijector(masses, dim=3):
 
 
 def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
-                masses=None, cutoff=10.0, num_particles=150, hidden_dim=100):
+                informed_latent=True, masses=None, cutoff=10.0, num_particles=150, hidden_dim=100):
     """
     Defines a unified model that can switch between using bijectors or normalizing flows for decoding.
 
@@ -127,6 +127,9 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         Dimensionality of the embedding space.
     use_normalizing_flow : bool, optional
         Whether to use normalizing flows (default is True).
+    informed_latent : bool, optional
+        Whether or not the latent distribution before the normalizing flow is informed by
+        the embedding. (default True)
     masses : np.array-like
         Masses of atoms - if provided, will apply bijector
         to remove COM after flow (or just after distribution if no flow)
@@ -152,31 +155,38 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         print("Using Normalized flow based model")
         print(f"use_normalizing_flow is: {use_normalizing_flow}")
 
-        # Define base distribution
-        # Switched to make simple, not based on embedding
-        # But does make it's construction more complicated
-        # Need to ensure using relevant parameters in relevant domain
-        # So set up for each distribution and flow domain specifically
-        latent_p1 = []  # Will mostly be means
-        latent_p2 = []  # Will mostly be scales or standard deviations
-        for i in range(len(dists)):
-            if dists[i] == tfp.distributions.Kumaraswamy:
-                latent_p1.append(1.0)
-                latent_p2.append(1.0)
-            elif dists[i] == tfp.distributions.Normal:
-                this_domain = flow_domains[0][i]
-                this_mean = 0.5*(this_domain[0] + this_domain[1])
-                # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
-                this_std = np.abs(this_domain[1] - this_domain[0]) / 20
-                latent_p1.append(this_mean)
-                latent_p2.append(this_std)
-            else:
-                # Only catches VonMises for now
-                latent_p1.append(0.0)
-                latent_p2.append(1.0)
+        print("informed_latent is set to: %s"%informed_latent)
 
-        latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t:
-                    tfp.distributions.Blockwise([d(p1*tf.ones((tf.shape(t)[0],)), p2*tf.ones((tf.shape(t)[0],)))
+        if informed_latent:
+            # Define the base distribution
+            latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
+ 
+        else:
+            # Define base distribution
+            # Switched to make simple, not based on embedding
+            # But does make it's construction more complicated
+            # Need to ensure using relevant parameters in relevant domain
+            # So set up for each distribution and flow domain specifically
+            latent_p1 = []  # Will mostly be means
+            latent_p2 = []  # Will mostly be scales or standard deviations
+            for i in range(len(dists)):
+                if dists[i] == tfp.distributions.Kumaraswamy:
+                    latent_p1.append(1.0)
+                    latent_p2.append(1.0)
+                elif dists[i] == tfp.distributions.Normal:
+                    this_domain = flow_domains[0][i]
+                    this_mean = 0.5*(this_domain[0] + this_domain[1])
+                    # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
+                    this_std = np.abs(this_domain[1] - this_domain[0]) / 20
+                    latent_p1.append(this_mean)
+                    latent_p2.append(this_std)
+                else:
+                    # Only catches VonMises for now
+                    latent_p1.append(0.0)
+                    latent_p2.append(1.0)
+
+            latent_dist = tfp.layers.DistributionLambda(make_distribution_fn=lambda t:
+                            tfp.distributions.Blockwise([d(p1*tf.ones((tf.shape(t)[0],)), p2*tf.ones((tf.shape(t)[0],)))
                                                  for d, p1, p2 in zip(dists, latent_p1, latent_p2)]
                                                  )
                                                 )
@@ -213,9 +223,18 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
             conditional_input=tf.ones([1, embed_dim+9]) # For rotation equivariance, add 9 to embed_dim
         )
 
-        # Directly provide embedding rather than mapping to initial parameters
-        # So mapping function is identity
-        map_embed_to_dist = tf.keras.layers.Identity()
+        if informed_latent:
+            # Map embedding to distribution parameters
+            map_embed_to_dist = vaemolsim.mappings.FCDeepNN(
+                decoder_dist.params_size(),
+                hidden_dim=hidden_dim,
+                batch_norm=False,
+            )
+
+        else:
+            # Directly provide embedding rather than mapping to initial parameters
+            # So mapping function is identity
+            map_embed_to_dist = tf.keras.layers.Identity()
 
     else:
         print("Using Standard model")
