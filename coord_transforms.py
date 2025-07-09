@@ -417,8 +417,8 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     so mol_num should match whatever molecule was also used for preparing
     inputs to the model. bead_ind is the index of the CG bead backmapped
     in this molecule, where order is
-    [BB_c, SC1_c, SC2_c, SC3_c, BB_n, SC1_n, SC2_n, SC3_n]
-    So for SC1_c, would input 1 for bead_ind.
+    [BB_n, SC1_n, SC2_n, SC3_n, BB_c, SC1_c, SC2_c, SC3_c]
+    So for SC1_n, would input 1 for bead_ind.
     coord_system should be "XYZ" or "BAT"
     """
     # Check input for coord_system
@@ -428,21 +428,34 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     # Get atom groups associated with each CG bead from uni
     mol_cg_ags, bat_ags, other_aa_ag, other_cg_ags = prep_inputs.build_atom_groups(uni, mol_num=mol_num)
 
-    # Obtain full trajectory in memory after aligning to reference CG structure
-    new_traj = align_trajectory(uni, ref_cg_pos, mol_num=mol_num)
+    # Get all-atom positions into memory along with CG positions of molecule of interest
+    all_ag = uni.select_atoms('all')
+    aa_traj = []
+    cg_traj = []
+    for frame in enumerate(uni.trajectory):
+        aa_traj.append(all_ag.positions)
+
+        cg_pos = []
+        for j in range(len(mol_cg_ags)):
+            # Obtain CG positions for molecule of interest
+            cg_pos.append(mol_cg_ags[j].center_of_mass())
+        cg_traj.append(np.array(cg_pos))
+
+    aa_traj = np.array(aa_traj)
+    cg_traj = np.array(cg_traj)
 
     # If XYZ coordinates, already have positions to insert
     # Just need to reshape
     if coord_system == 'XYZ':
         xyz_pred = np.reshape(bead_pred, (bead_pred.shape[0], -1, 3))
-        new_traj[:, mol_cg_ags[bead_ind].indices, :] = xyz_pred
+        aa_traj[:, mol_cg_ags[bead_ind].indices, :] = xyz_pred
 
     # If BAT coordinates, need to convert to XYZ
     if coord_system == 'BAT':
 
         # Create the BAT object we need for this bead and run it to get all root dofs for all frames
         this_struc = bat_ags[bead_ind].atoms.convert_to('PARMED')
-        this_uni = mda.Universe(this_struc, new_traj[:, bat_ags[bead_ind].indices, :])
+        this_uni = mda.Universe(this_struc, aa_traj[:, bat_ags[bead_ind].indices, :])
         this_ag = this_uni.select_atoms('all')
         this_init = this_ag.select_atoms('name %s'%prep_inputs.init_atom_names[bead_ind], sorted=False).atoms[0]
         bat_obj = BAT(this_ag, initial_atom=this_init)
@@ -451,23 +464,17 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
         # Get info on bonds involving hydrogens in BAT coordinates
         h_inds, non_h_inds, h_bond_lengths = get_h_bond_info(bat_obj)
 
-        # Treat differently if bead_ind is 0 (BB_c)
+        # Treat differently if bead_ind is 0 (BB_n)
         if bead_ind == 0:
 
             # Fill in hydrogen positions
             h_filled_bat = fill_in_h_bonds(bead_pred[:, 9:], h_inds, non_h_inds, h_bond_lengths)
+            bead_pred[:, :3] += cg_traj[:, bead_ind, :]
             full_bat = np.hstack([bead_pred[:, :9], h_filled_bat])
 
         else:
             # Fill in hydrogen positions
             h_filled_bat = fill_in_h_bonds(bead_pred, h_inds, non_h_inds, h_bond_lengths)
-            # # Need root atom positions if not BB_c, or bead_ind=0
-            # root_names = [a.name for a in this_bat._root]
-            # root_name_str = 'name ' + ' or name '.join(root_names)
-            # root_inds = bat_ags[bead_ind].select_atoms(root_name_str).indices
-            # root_pos = new_traj[:, root_inds, :]
-            # Add root dofs to BAT
-            # full_bat = fill_in_bat(h_filled_bat, root_pos)
             # Add root dofs to BAT
             full_bat = np.hstack([bat_obj.results.bat[:, :9], h_filled_bat])
 
@@ -475,10 +482,10 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
         xyz_pred = xyz_from_bat_numpy(full_bat, bat_obj)
 
         # Insert predictions
-        new_traj[:, bat_ags[bead_ind].indices, :] = xyz_pred
+        aa_traj[:, bat_ags[bead_ind].indices, :] = xyz_pred
 
     # Return raw coordinates of new trajectory with predictions inserted
-    return new_traj
+    return aa_traj
 
 
 def data_xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords=None, prev_xyz_atom_names=None):
@@ -498,7 +505,7 @@ def data_xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords
     # And atom order for BAT coordinates
     bat_atom_names = [a.name for a in bat_ag.atoms]
 
-    # Get root atom coordinates if needed - BB_c already in BAT atom group and xyz_coords
+    # Get root atom coordinates if needed - BB_n already in BAT atom group and xyz_coords
     if (prev_xyz_coords is not None) and (prev_xyz_atom_names is not None):
 
         # Need previous atom names to locate root indices
@@ -531,7 +538,7 @@ def data_xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords
     h_inds, non_h_inds, hb_lengths = prep_inputs.get_hbond_info(new_bat_obj)
     out_bat = new_bat_object.results.bat[:, 9:][:, non_h_inds]
 
-    # Add root DOFs back in if BB_ (prev_xyz_coords not provided) 
+    # Add root DOFs back in if BB_n (prev_xyz_coords not provided) 
     if (prev_xyz_coords is not None) and (prev_xyz_atom_names is not None):
         out_bat = np.hstack([new_bat_object.results.bat[:, :9], out_bat])
 
