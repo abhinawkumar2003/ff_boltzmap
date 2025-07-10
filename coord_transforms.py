@@ -410,7 +410,7 @@ def align_trajectory(uni, ref_cg_pos, mol_num=0):
     return new_traj
 
 
-def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_pos, mol_num=0):
+def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_pos, pdb, mol_num=0):
     """
     Inserts predictions for a specific bead in a specific molecule into
     a new trajectory that is output. Operates on a specific molecule,
@@ -428,6 +428,7 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     # Get atom groups associated with each CG bead from uni
     mol_cg_ags, bat_ags, other_aa_ag, other_cg_ags = prep_inputs.build_atom_groups(uni, mol_num=mol_num)
 
+    
     # Get all-atom positions into memory along with CG positions of molecule of interest
     all_ag = uni.select_atoms('all')
     aa_traj = []
@@ -444,11 +445,13 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
     aa_traj = np.array(aa_traj)
     cg_traj = np.array(cg_traj)
 
+     
     # If XYZ coordinates, already have positions to insert
     # Just need to reshape
     if coord_system == 'XYZ':
         xyz_pred = np.reshape(bead_pred, (bead_pred.shape[0], -1, 3))
         aa_traj[:, mol_cg_ags[bead_ind].indices, :] = xyz_pred
+    
 
     # If BAT coordinates, need to convert to XYZ
     if coord_system == 'BAT':
@@ -480,12 +483,26 @@ def insert_prediction_into_traj(uni, bead_ind, bead_pred, coord_system, ref_cg_p
 
         # Obtain XYZ from BAT
         xyz_pred = xyz_from_bat_numpy(full_bat, bat_obj)
-
+ 
         # Insert predictions
         aa_traj[:, bat_ags[bead_ind].indices, :] = xyz_pred
 
+    uni_pred = mda.Universe(pdb.topology, aa_traj)
+    mol_cg_ags_pred, *_ = prep_inputs.build_atom_groups(uni_pred, mol_num=mol_num)
+    cg_traj_pred = []
+    for frame in enumerate(uni_pred.trajectory):
+
+        cg_pos_pred = []
+        for j in range(len(mol_cg_ags_pred)):
+            # Obtain CG positions for molecule of interest
+            cg_pos_pred.append(mol_cg_ags_pred[j].center_of_mass())
+        cg_traj_pred.append(np.array(cg_pos_pred))
+
+    cg_traj_pred = np.array(cg_traj_pred)
+
+
     # Return raw coordinates of new trajectory with predictions inserted
-    return aa_traj
+    return aa_traj, cg_traj_pred
 
 
 def data_xyz_to_bat(xyz_coords, bat_ag, xyz_atom_names, bat_obj, prev_xyz_coords=None, prev_xyz_atom_names=None):
