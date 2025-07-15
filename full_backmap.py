@@ -445,7 +445,7 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, m
             rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str).indices)
             rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str).indices)
 
-    rev_aa_indices = np.concatenate(aa_indices, axis=0)
+    rev_aa_indices = np.concatenate(rev_aa_indices, axis=0)
     aa_indices = np.argsort(rev_aa_indices)
     decoded_aa_coords = np.reshape(decoded_aa_coords, (decoded_aa_coords.shape[0], -1, 3))
     decoded_aa_coords = decoded_aa_coords[:, aa_indices, :]
