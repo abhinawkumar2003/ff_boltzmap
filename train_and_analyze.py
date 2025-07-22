@@ -348,7 +348,7 @@ def train_model(arg_list):
                     ]
 
     # Fit the model
-    history = model.fit(train_dset, epochs=10, validation_data=val_dset, verbose=2, callbacks=callback_list)
+    history = model.fit(train_dset, epochs=100, validation_data=val_dset, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 
