@@ -100,7 +100,7 @@ class MolBackmapping(tf.Module):
 
             # Also need to find root atom indices from a previous decoded bead (if not BB_n)
             # Know mapping of which previous CG indices needed for current
-            self.prev_cg_inds = [[None], [0], [0, 1], [1], [0], [4], [4, 5], [5]]
+            self.prev_cg_inds = [[None], [0], [0, 1], [1], [0], [0, 4], [4, 5], [5]]
             self.prev_root_inds = [[], ]
             for i in range(1, len(bat_objs)):
                 this_prev_names = [n for ind in self.prev_cg_inds[i] for n in mol_cg_atom_names[ind]]
@@ -122,13 +122,14 @@ class MolBackmapping(tf.Module):
         # then generic "sequential model" for performing backmappings sequentially
         # At some point, even automated for any molecule with trained CG beads
         BB_n = load_model('BB_n', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
-        SC1 = load_model('SC1', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        SC1_n = load_model('SC1_n', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         SC2 = load_model('SC2', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         SC3 = load_model('SC3', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
         BB_c = load_model('BB_c', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
+        SC1_c = load_model('SC1_c', self.coord_system, use_normalizing_flow, model_kwargs, model_dir)
 
         # Need to create list specifying order of sequence for backmapping
-        self.model_sequence = [BB_n, SC1, SC2, SC3, BB_c, SC1, SC2, SC3]
+        self.model_sequence = [BB_n, SC1_n, SC2, SC3, BB_c, SC1_c, SC2, SC3]
 
     @tf.function(input_signature=(tf.TensorSpec(shape=[None, 8, 3], dtype=tf.float32),
                                   tf.TensorSpec(shape=[None, None, 3], dtype=tf.float32),
