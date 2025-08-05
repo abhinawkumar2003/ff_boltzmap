@@ -32,6 +32,7 @@ bead_dists = {'BB_n_XYZ': [tfp.distributions.Normal]*8*3,
               'SC1_c_XYZ': [tfp.distributions.Normal]*6*3,
               'SC1_c_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
             }
+
 bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
                                    [[-10.0, 10.0]]*8*3 ),
                      'BB_n_BAT': ( [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, 1.0], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 1 + 5) + [[-np.pi, np.pi]]*5,
@@ -57,6 +58,7 @@ bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
                      'SC1_c_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
                                   [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
             }
+
 bead_embed = {'BB_n_XYZ': 50,
               'BB_n_BAT': 50,
               'SC1_n_XYZ': 30,
@@ -70,6 +72,20 @@ bead_embed = {'BB_n_XYZ': 50,
               'SC1_c_XYZ': 30,
               'SC1_c_BAT': 30,
             }
+
+bead_informed = {'BB_n_XYZ': True,
+                 'BB_n_BAT': True,
+                 'SC1_n_XYZ': True,
+                 'SC1_n_BAT': True,
+                 'SC2_XYZ': False,
+                 'SC2_BAT': False,
+                 'SC3_XYZ': False,
+                 'SC3_BAT': False,
+                 'BB_c_XYZ': True,
+                 'BB_c_BAT': True,
+                 'SC1_c_XYZ': True,
+                 'SC1_c_BAT': True,
+               }
 
 # Also need masses so can remove COM with bijector for XYZ backmapping models
 # Don't like hard-coding, but may work ok for this project
@@ -121,7 +137,7 @@ def make_com_removal_bijector(masses, dim=3):
 
 
 def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
-                informed_latent=False, masses=None, cutoff=10.0, num_particles=150, hidden_dim=100):
+                informed_latent=True, masses=None, cutoff=10.0, num_particles=150, hidden_dim=100):
     """
     Defines a unified model that can switch between using bijectors or normalizing flows for decoding.
 
@@ -139,7 +155,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         Whether to use normalizing flows (default is True).
     informed_latent : bool, optional
         Whether or not the latent distribution before the normalizing flow is informed by
-        the embedding. (default False)
+        the embedding. (default True)
     masses : np.array-like
         Masses of atoms - if provided, will apply bijector
         to remove COM after flow (or just after distribution if no flow)
@@ -339,6 +355,7 @@ def train_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        informed_latent=bead_informed[bead_spec],
                         masses=bead_atom_masses[bead_spec],
                        )
 
@@ -396,6 +413,7 @@ def analyze_single_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        informed_latent=bead_informed[bead_spec],
                         masses=bead_atom_masses[bead_spec],
                        )
 

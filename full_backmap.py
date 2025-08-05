@@ -25,6 +25,7 @@ def load_model(bead_str, coord_system, use_normalizing_flow, model_kwargs, model
                                          model_str,
                                          train_and_analyze.bead_embed[model_str],
                                          use_normalizing_flow,
+                                         informed_latent=train_and_analyze.bead_informed[model_str],
                                          masses=train_and_analyze.bead_atom_masses[model_str],
                                          **model_kwargs,
                                         )
