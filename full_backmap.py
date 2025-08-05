@@ -101,7 +101,7 @@ class MolBackmapping(tf.Module):
 
             # Also need to find root atom indices from a previous decoded bead (if not BB_n)
             # Know mapping of which previous CG indices needed for current
-            self.prev_cg_inds = [[None], [0], [0, 1], [1], [0], [0, 4], [4, 5], [5]]
+            self.prev_cg_inds = [[None], [0], [1], [1, 2], [0], [0, 4], [5], [5, 6]]
             self.prev_root_inds = [[], ]
             for i in range(1, len(bat_objs)):
                 this_prev_names = [n for ind in self.prev_cg_inds[i] for n in mol_cg_atom_names[ind]]

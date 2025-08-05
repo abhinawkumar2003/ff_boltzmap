@@ -14,13 +14,13 @@ import tf_data_io
 forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 
 # Define initial atoms for BAT objects
-init_atom_names = ['O', 'O', 'CA', 'CB'] + ['N', 'C', 'CA', 'CB']
+init_atom_names = ['O', 'O', 'CB', 'CD1'] + ['N', 'C', 'CB', 'CD1']
 
 # Define atoms to be selected in each CG bead
 bb_atom_names = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT']
 sc1_atom_names = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1']
-sc2_atom_names = ['CD2', 'HD2', 'CE2', 'HE2']
-sc3_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+sc2_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+sc3_atom_names = ['CE2', 'HE2', 'CD2', 'HD2']
 
 
 def get_h_bond_info(bat_obj):
@@ -354,10 +354,10 @@ def build_atom_groups(uni,
             # Use C, N, CA as root for SC1_c (C is in previous residue)
             bat_ags.append(mol_aa_ag.residues[r-1].atoms.select_atoms('name C')
                            + mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str + ' or name ' + ' or name '.join(['N', 'CA'])))
-        # Use CA, CB, CG as root for SC2
-        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str + ' or name ' + ' or name '.join(['CA', 'CB', 'CG'])))
-        # Use CB, CG, CD1 as root for SC3
-        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str + ' or name ' + ' or name '.join(['CB', 'CG', 'CD1'])))
+        # Use CB, CG, CD1 as root for SC2
+        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str + ' or name ' + ' or name '.join(['CB', 'CG', 'CD1'])))
+        # Use CD1, CE1, CZ as root for SC3
+        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str + ' or name ' + ' or name '.join(['CD1', 'CE1', 'CZ'])))
 
     # For all atoms not in this molecule
     other_aa_ag = uni.select_atoms('not segid %s'%mol_num)
