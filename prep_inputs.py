@@ -14,13 +14,13 @@ import tf_data_io
 forcefield = mmapp.ForceField('amber14/protein.ff15ipq.xml')
 
 # Define initial atoms for BAT objects
-init_atom_names = ['O', 'O', 'CA', 'CB'] + ['N', 'O', 'CA', 'CB']
+init_atom_names = ['O', 'O', 'CB', 'CD1'] + ['N', 'C', 'CB', 'CD1']
 
 # Define atoms to be selected in each CG bead
 bb_atom_names = ['N', 'C', 'O', 'CA', 'H', 'HA', 'H1', 'H2', 'H3', 'OXT']
 sc1_atom_names = ['CB', 'HB2', 'HB3', 'CG', 'CD1', 'HD1']
-sc2_atom_names = ['CD2', 'HD2', 'CE2', 'HE2']
-sc3_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+sc2_atom_names = ['CE1', 'HE1', 'CZ', 'HZ']
+sc3_atom_names = ['CE2', 'HE2', 'CD2', 'HD2']
 
 
 def get_h_bond_info(bat_obj):
@@ -141,46 +141,6 @@ def map_CG_traj(uni,
     all_CG = np.array(all_CG)
 
     return all_CG
-
-
-def build_BAT_from_uni(uni,
-              bb_atoms = bb_atom_names, 
-              sc1_atoms = sc1_atom_names, 
-              sc2_atoms = sc2_atom_names,
-              sc3_atoms = sc3_atom_names,
-              ):
-    """
-    Builds BAT objects for all CG beads from a universe containing FF
-
-    Only uses first frame and first FF molecule (assumed to be resid 1 and 2)
-    """
-    # NEED TO UPDATE!
-    # Collect atom groups
-    # Positive backbone residue
-    BBpos_ag = uni.select_atoms('resid 1 and (' + 'name ' + ' or name '.join(bb_atoms) + ')')
-    # Negative backbone residue
-    BBneg_ag = uni.select_atoms('resid 2 and (' + 'name ' + ' or name '.join(bb_atoms) + ')')
-    # Use O, C, CA as root for SC1
-    SC1_ag = uni.select_atoms('resid 1 and (' + 'name ' + ' or name '.join(sc1_atoms.extend(['O', 'C', 'CA'])) + ')')
-    # Use CA, CB, CG as root for SC2
-    SC2_ag = uni.select_atoms('resid 1 and (' + 'name ' + ' or name '.join(sc2_atoms.extend(['CA', 'CB', 'CG'])) + ')')
-    # Use CB, CG, CD1 as root for SC3
-    SC3_ag = uni.select_atoms('resid 1 and (' + 'name ' + ' or name '.join(sc3_atoms.extend(['CB', 'CG', 'CD1'])) + ')')
-
-    # Create BAT objects and run them all (on first frame)
-    # Since initial atom is 'O', want to go C-terminus to N-terminus when decoding
-    BBpos_bat = mda.analysis.bat.BAT(BBpos_ag, initial_atom='O')
-    BBpos_bat.run(frames=[0,])
-    BBneg_bat = mda.analysis.bat.BAT(BBneg_ag, initial_atom='O')
-    BBneg_bat.run(frames=[0,])
-    SC1_bat = mda.analysis.bat.BAT(SC1_ag, initial_atom='O')
-    SC1_bat.run(frames=[0,])
-    SC2_bat = mda.analysis.bat.BAT(SC2_ag, initial_atom='CA')
-    SC2_bat.run(frames=[0,])
-    SC3_bat = mda.analysis.bat.BAT(SC3_ag, initial_atom='CB')
-    SC3_bat.run(frames=[0,])
-
-    return BBpos_bat, BBneg_bat, SC1_bat, SC2_bat, SC3_bat
 
 
 def build_per_mol_cg_onehot(tot_types):
@@ -384,17 +344,20 @@ def build_atom_groups(uni,
         if r == 0:
             # For N-terminal residue, will include position of root atom as training prediction
             bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
+            # Use O, C, CA as root for SC1_n
+            bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str + ' or name ' + ' or name '.join(['O', 'C', 'CA'])))
         else:
             # For C-terminal residue (or others in between if had them), use previous residue for root atoms
             # Note order to make atom selection (with sorted=False) work for selecting previous CA as root atom
             bat_ags.append(mol_aa_ag.residues[r-1].atoms.select_atoms('name C or name CA or name N')
                            + mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str))
-        # Use O, C, CA as root for SC1
-        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str + ' or name ' + ' or name '.join(['O', 'C', 'CA'])))
-        # Use CA, CB, CG as root for SC2
-        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str + ' or name ' + ' or name '.join(['CA', 'CB', 'CG'])))
-        # Use CB, CG, CD1 as root for SC3
-        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str + ' or name ' + ' or name '.join(['CB', 'CG', 'CD1'])))
+            # Use C, N, CA as root for SC1_c (C is in previous residue)
+            bat_ags.append(mol_aa_ag.residues[r-1].atoms.select_atoms('name C')
+                           + mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str + ' or name ' + ' or name '.join(['N', 'CA'])))
+        # Use CB, CG, CD1 as root for SC2
+        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str + ' or name ' + ' or name '.join(['CB', 'CG', 'CD1'])))
+        # Use CD1, CE1, CZ as root for SC3
+        bat_ags.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str + ' or name ' + ' or name '.join(['CD1', 'CE1', 'CZ'])))
 
     # For all atoms not in this molecule
     other_aa_ag = uni.select_atoms('not segid %s'%mol_num)

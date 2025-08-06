@@ -21,22 +21,25 @@ from prep_inputs import get_h_bond_info
 # Will need all of this for decoding
 bead_dists = {'BB_n_XYZ': [tfp.distributions.Normal]*8*3,
               'BB_n_BAT': [tfp.distributions.Normal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.Normal]*(3 + 1 + 5) + [tfp.distributions.VonMises]*5,
-              'SC1_XYZ': [tfp.distributions.Normal]*6*3,
-              'SC1_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+              'SC1_n_XYZ': [tfp.distributions.Normal]*6*3,
+              'SC1_n_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
               'SC2_XYZ': [tfp.distributions.Normal]*4*3,
               'SC2_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
               'SC3_XYZ': [tfp.distributions.Normal]*4*3,
               'SC3_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
               'BB_c_XYZ': [tfp.distributions.Normal]*7*3,
               'BB_c_BAT': [tfp.distributions.Normal]*(5 + 7) + [tfp.distributions.VonMises]*7,
+              'SC1_c_XYZ': [tfp.distributions.Normal]*6*3,
+              'SC1_c_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
             }
+
 bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
                                    [[-10.0, 10.0]]*8*3 ),
                      'BB_n_BAT': ( [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, 1.0], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 1 + 5) + [[-np.pi, np.pi]]*5,
                                    [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, np.pi], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 1 + 5) + [[-np.pi, np.pi]]*5 ),
-                     'SC1_XYZ': ( [[-10.0, 10.0]]*6*3,
+                     'SC1_n_XYZ': ( [[-10.0, 10.0]]*6*3,
                                   [[-10.0, 10.0]]*6*3 ),
-                     'SC1_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
+                     'SC1_n_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
                                   [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
                      'SC2_XYZ': ( [[-10.0, 10.0]]*4*3,
                                   [[-10.0, 10.0]]*4*3 ),
@@ -50,31 +53,54 @@ bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
                                    [[-10.0, 10.0]]*7*3 ),
                      'BB_c_BAT': ( [[0.0, 5.0]]*(5 + 7) + [[-np.pi, np.pi]]*7,
                                    [[0.0, 5.0]]*(5 + 7) + [[-np.pi, np.pi]]*7 ),
+                     'SC1_c_XYZ': ( [[-10.0, 10.0]]*6*3,
+                                  [[-10.0, 10.0]]*6*3 ),
+                     'SC1_c_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
+                                  [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
             }
+
 bead_embed = {'BB_n_XYZ': 50,
               'BB_n_BAT': 50,
-              'SC1_XYZ': 30,
-              'SC1_BAT': 30,
+              'SC1_n_XYZ': 30,
+              'SC1_n_BAT': 30,
               'SC2_XYZ': 20,
               'SC2_BAT': 20,
               'SC3_XYZ': 20,
               'SC3_BAT': 20,
               'BB_c_XYZ': 50,
               'BB_c_BAT': 50,
+              'SC1_c_XYZ': 30,
+              'SC1_c_BAT': 30,
             }
+
+bead_informed = {'BB_n_XYZ': True,
+                 'BB_n_BAT': True,
+                 'SC1_n_XYZ': True,
+                 'SC1_n_BAT': True,
+                 'SC2_XYZ': False,
+                 'SC2_BAT': False,
+                 'SC3_XYZ': False,
+                 'SC3_BAT': False,
+                 'BB_c_XYZ': True,
+                 'BB_c_BAT': True,
+                 'SC1_c_XYZ': True,
+                 'SC1_c_BAT': True,
+               }
 
 # Also need masses so can remove COM with bijector for XYZ backmapping models
 # Don't like hard-coding, but may work ok for this project
 bead_atom_masses = {'BB_n_XYZ': [14.007, 1.008, 1.008, 12.011, 15.999, 12.011, 1.008, 1.008], 
                     'BB_n_BAT': None,
-                    'SC1_XYZ': [12.011, 1.008, 1.008, 12.011, 12.011, 1.008],
-                    'SC1_BAT': None,
+                    'SC1_n_XYZ': [12.011, 1.008, 1.008, 12.011, 12.011, 1.008],
+                    'SC1_n_BAT': None,
                     'SC2_XYZ': [12.011, 1.008, 12.011, 1.008],
                     'SC2_BAT': None,
                     'SC3_XYZ': [12.011, 1.008, 12.011, 1.008],
                     'SC3_BAT': None,
                     'BB_c_XYZ': [14.007, 12.011, 15.999, 12.011, 1.008, 1.008, 15.999],
                     'BB_c_BAT': None,
+                    'SC1_c_XYZ': [12.011, 1.008, 1.008, 12.011, 12.011, 1.008],
+                    'SC1_c_BAT': None,
                    }
 
 
@@ -286,15 +312,15 @@ def train_model(arg_list):
     parser = argparse.ArgumentParser(prog='train_and_analyze.train_model',
                                      description='Trains a decoding model based for a specified CG bead in FF',
                                      )
-    parser.add_argument('bead_type', help='bead type can be BB_n, SC1, SC2, SC3, or BB_c')
+    parser.add_argument('bead_type', help='bead type can be BB_n, SC1_n, SC2, SC3, BB_c, or SC1_c')
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--data', nargs='+', help='files containing training data')
     parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
 
     args = parser.parse_args(arg_list)
 
-    if args.bead_type not in ['BB_n', 'SC1', 'SC2', 'SC3', 'BB_c']:
-        raise ValueError('bead_type must be BB_n, SC1, SC2, SC3, BB_c, but was %s'%args.bead_type)
+    if args.bead_type not in ['BB_n', 'SC1_n', 'SC2', 'SC3', 'BB_c', 'SC1_c']:
+        raise ValueError('bead_type must be BB_n, SC1_n, SC2, SC3, BB_c, SC1_c but was %s'%args.bead_type)
 
     if args.coord_system not in ['XYZ', 'BAT']:
         raise ValueError('coord_system must be XYZ or BAT, but was %s'%args.coord_system)
@@ -316,7 +342,7 @@ def train_model(arg_list):
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(2000).ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
+    train_dset = train_dset.shuffle(10000, reshuffle_each_iteration=True).repeat().ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
     val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
@@ -329,6 +355,7 @@ def train_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        informed_latent=bead_informed[bead_spec],
                         masses=bead_atom_masses[bead_spec],
                        )
 
@@ -347,8 +374,8 @@ def train_model(arg_list):
                      tf.keras.callbacks.TerminateOnNaN(),
                     ]
 
-    # Fit the model
-    history = model.fit(train_dset, epochs=100, validation_data=val_dset, verbose=2, callbacks=callback_list)
+    # Fit the model (assume max of 240,000 samples with batch size of 64)
+    history = model.fit(train_dset, epochs=100, validation_data=val_dset, steps_per_epoch=3375, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 
@@ -364,7 +391,7 @@ def analyze_single_model(arg_list):
     parser = argparse.ArgumentParser(prog='train_and_analyze.analyze_single_model',
                                      description='Trains a decoding model based for a specified CG bead in FF',
                                      )
-    parser.add_argument('bead_type', help='bead type can be BB_n, SC1, SC2, SC3, or BB_c')
+    parser.add_argument('bead_type', help='bead type can be BB_n, SC1_n, SC2, SC3, BB_c, or SC1_c')
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--model_ckpt', '-m', help='where model checkpoint is saved - should end in .ckpt')
     parser.add_argument('--data', nargs='+', help='files containing training data')
@@ -386,6 +413,7 @@ def analyze_single_model(arg_list):
                         bead_spec,
                         bead_embed[bead_spec],
                         use_normalizing_flow,
+                        informed_latent=bead_informed[bead_spec],
                         masses=bead_atom_masses[bead_spec],
                        )
 
