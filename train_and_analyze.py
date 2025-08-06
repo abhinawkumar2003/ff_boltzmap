@@ -342,7 +342,7 @@ def train_model(arg_list):
 
     # Should shuffle and batch training dataset (also set up prefetching)
     # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(10000, reshuffle_each_iteration=True).repeat().ragged_batch(64).prefetch(tf.data.AUTOTUNE)
+    train_dset = train_dset.shuffle(10000, reshuffle_each_iteration=True).repeat().ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
     val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
 
     bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
@@ -375,7 +375,7 @@ def train_model(arg_list):
                     ]
 
     # Fit the model (assume max of 240,000 samples with batch size of 64)
-    history = model.fit(train_dset, epochs=100, validation_data=val_dset, steps_per_epoch=3750, verbose=2, callbacks=callback_list)
+    history = model.fit(train_dset, epochs=100, validation_data=val_dset, steps_per_epoch=3375, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 
