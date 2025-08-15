@@ -216,6 +216,12 @@ class MolBackmapping(tf.Module):
                                              )
                     full_bat_sample = coord_transforms.fill_in_bat_tf(bat_with_h_sample, this_root_pos)
 
+                    # Augment log-probability for transformation from BAT to XYZ coordinates
+                    n_bonds = len(self.bat_obj_list[i]._torsions)
+                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
+                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
+                    prob = prob - det_jac_bat_to_xyz
+
                 else:
 
                     # Fill in bonds involving hydrogens into non-root portion of BAT coordinates
@@ -226,6 +232,15 @@ class MolBackmapping(tf.Module):
 
                     # Just re-attach predicted root degree of freedom portion
                     full_bat_sample = tf.concat([bat_trans_root_sample, sample[:, 3:9], bat_with_h_sample], axis=1)
+
+                    # Augment log-probability for transformation from BAT to XYZ coordinates
+                    # Different if root included since also need external DOF bond length and angle, and for third root atom
+                    n_bonds = len(self.bat_obj_list[i]._torsions)
+                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
+                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
+                    det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 6]**2) * tf.sin(full_bat_sample[:, 4]))
+                    det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 7]**2) * tf.sin(full_bat_sample[:, 8]))
+                    prob = prob - det_jac_bat_to_xyz
 
                 # Go from BAT to XYZ
                 xyz_sample_from_bat = coord_transforms.bat_cartesian_tf(full_bat_sample, self.bat_obj_list[i])
