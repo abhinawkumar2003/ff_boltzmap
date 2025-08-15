@@ -49,12 +49,16 @@ def get_bat_to_xyz_order(bat_obj, xyz_atom_group_names, resid):
     return convert_indices
 
 
-def get_root_indices(bat_obj, prev_xyz_atom_group_names):
+def get_root_indices(bat_obj, prev_xyz_atom_group_names, prev_xyz_atom_group_duplicate):
     """
     Given a BAT object and a names of atoms in a previously decoded XYZ atom group, find indices of root atoms.
+    Also need duplicate ids associated with each atom in the previous atom groups to break duplicates.
     """
     root_names = [a.name for a in bat_obj._root.atoms]
-    root_inds = [prev_xyz_atom_group_names.index(n) for n in root_names]
+    root_inds = []
+    for i, n in enumerate(root_names):
+        this_inds = [j for j, a in enumerate(prev_xyz_atom_group_names) if a == n]
+        root_inds.append(this_inds[prev_xyz_atom_group_duplicate[i]])
     return root_inds
 
 
@@ -102,10 +106,12 @@ class MolBackmapping(tf.Module):
             # Also need to find root atom indices from a previous decoded bead (if not BB_n)
             # Know mapping of which previous CG indices needed for current
             self.prev_cg_inds = [[None], [0], [1], [1, 2], [0], [0, 4], [5], [5, 6]]
+            # And need indices to break duplicates to select correct atoms if duplicate names exist across CG atom groups
+            self.prev_cg_duplicates = [[None], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 1, 1], [0, 0, 0], [0, 0, 0]]
             self.prev_root_inds = [[], ]
             for i in range(1, len(bat_objs)):
                 this_prev_names = [n for ind in self.prev_cg_inds[i] for n in mol_cg_atom_names[ind]]
-                self.prev_root_inds.append(get_root_indices(bat_objs[i], this_prev_names))
+                self.prev_root_inds.append(get_root_indices(bat_objs[i], this_prev_names, self.prev_cg_duplicates[i]))
 
         else:
             self.coord_system = 'XYZ'
@@ -114,6 +120,7 @@ class MolBackmapping(tf.Module):
             self.bat_to_xyz_inds = None
             self.h_bond_info = None
             self.prev_cg_inds = None
+            self.prev_cg_duplicates = None
             self.prev_root_inds = None
 
         # Load models necessary for backmapping
