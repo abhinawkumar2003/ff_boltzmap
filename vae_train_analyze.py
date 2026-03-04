@@ -41,9 +41,21 @@ def build_model(bat_obj, n_latent=2):
 
     # Define encoding
     # Use independent von Mises distributions to allow periodic degrees of freedom
-    encoder_dist = vaemolsim.dists.IndependentVonMises(event_shape=n_latent)
-    # For creating von Mises distributions, each DOF requires 3 inputs, so mapping output must be n_latent*3
-    encoder_mapping = vaemolsim.mappings.FCDeepNN(n_latent*3, hidden_dim=[200, 400, 200], periodic_dofs=periodic_dofs)
+    # Apparently have NaN issue with using classes that inherit DistributionLambda
+    # NaNs occur for all weights of first neural net layer of encoder mapping after random amount of training
+    # Don't seem to get NaNs when instead use IndependentBlockwise
+    # Doesn't use concretization, so maybe that's it?
+    # But does run slower... maybe need tf.map instead of for loop to create distributions
+    # Do still see larger spikes in validation loss at large numbers of epochs
+    # That is ok since training loss stays stable, so only indicates overfitting
+    # encoder_dist = vaemolsim.dists.IndependentVonMises(event_shape=n_latent)
+    encoder_dist = vaemolsim.dists.IndependentBlockwise(n_latent, tfp.distributions.Normal)
+    # Create mapping 
+    encoder_mapping = vaemolsim.mappings.FCDeepNN(encoder_dist.params_size(),
+                                                  hidden_dim=[400, 600, 600, 400],
+                                                  periodic_dofs=periodic_dofs,
+                                                  batch_norm=True,
+                                                 )
     _ = encoder_mapping(tf.ones((5, n_dofs))) # Build mapping
     encoder = vaemolsim.models.MappingToDistribution(encoder_dist, mapping=encoder_mapping, name='encoder')
 
@@ -51,7 +63,7 @@ def build_model(bat_obj, n_latent=2):
     # Remember operating on von Mises distributions for encoding, so do same with prior
     prior_flow = vaemolsim.flows.RQSSplineRealNVP(
                     num_blocks=6, 
-                    rqs_params={'bin_range': [-np.pi, np.pi],
+                    rqs_params={'bin_range': [-10.0, 10.0],
                                 'num_bins': 20, 
                                 'hidden_dim': 50, 
                     },
@@ -59,8 +71,11 @@ def build_model(bat_obj, n_latent=2):
     _ = prior_flow(tf.ones((5, n_latent))) # Build prior flow
     prior_latent = tfp.layers.DistributionLambda(
                     make_distribution_fn=lambda t: tfp.distributions.Independent(
-                            tfp.distributions.VonMises(loc=tf.zeros((tf.shape(t)[0], n_latent)),
-                            concentration=tf.ones((tf.shape(t)[0], n_latent))
+                            # tfp.distributions.VonMises(loc=tf.zeros((tf.shape(t)[0], n_latent)),
+                            # concentration=tf.ones((tf.shape(t)[0], n_latent))
+                            # ),
+                            tfp.distributions.Normal(loc=tf.zeros((tf.shape(t)[0], n_latent)),
+                            scale=tf.ones((tf.shape(t)[0], n_latent))
                             ),
                         reinterpreted_batch_ndims=1)
     )
@@ -95,10 +110,16 @@ def build_model(bat_obj, n_latent=2):
                                         )
     decoder_dist = vaemolsim.dists.FlowedDistribution(decoder_flow, decoder_base_dist)
     _ = decoder_dist.flow(tf.ones((5, n_dofs)), conditional_input=tf.ones((5, n_latent))) # Build decoder flow
-    decoder = vaemolsim.models.MappingToDistribution(decoder_dist, name='decoder')
+    decoder_mapping = vaemolsim.mappings.FCDeepNN(decoder_dist.params_size(),
+                                                  hidden_dim=[400, 600, 400],
+                                                  periodic_dofs=False,
+                                                  batch_norm=True,
+                                                 )
+    _ = decoder_mapping(tf.ones((5, n_latent))) # Build mapping
+    decoder = vaemolsim.models.MappingToDistribution(decoder_dist, mapping=decoder_mapping, name='decoder')
 
     # Combine into full model
-    model = vaemolsim.models.VAE(encoder, decoder, prior_dist, regularizer=vaemolsim.losses.LogProbRegularizer())
+    model = vaemolsim.models.VAE(encoder, decoder, prior_dist)
 
     return model
 
@@ -148,12 +169,12 @@ def train_model(arg_list):
                                                         save_best_only=True,
                                                         save_weights_only=True,
                                                         ),
-                     tf.keras.callbacks.TerminateOnNaN(),
+                     # tf.keras.callbacks.TerminateOnNaN(),
                      ]
 
     # Fit the model
     history = model.fit(x=data, y=data, epochs=200, verbose=2, callbacks=callback_list,
-                        batch_size=256, validation_split=0.1, shuffle=True,
+                        batch_size=128, validation_split=0.1, shuffle=True,
                        )
 
     print(model.summary())
@@ -209,20 +230,21 @@ def analyze_model(arg_list):
     model.load_weights(args.model_ckpt).expect_partial()
 
     # Evaluate over full dataset
-    eval_loss = model.evaluate(data, data, batch_size=256, verbose=2)
+    eval_loss = model.evaluate(data, data, batch_size=128, verbose=2)
     print("\nModel evaluation loss info: ")
     print(eval_loss, "\n")
 
     # Sample many configurations using model
     # Make sure to include log probabilities to use for reweighting
     n_samples = 1000000
-    n_chunk = 1000
+    n_chunk = 500
     cg_sample = []
     cg_logprobs = []
     aa_sample = []
     aa_logprobs = []
     encode_logprobs = []
     for i in range(n_samples // n_chunk):
+        print("Sample %i..."%i)
         this_cg_sample, this_cg_logprob = model.prior(tf.ones((n_chunk, 1))).experimental_sample_and_log_prob()
         this_aa_sample, this_aa_logprob = model.decoder(this_cg_sample).experimental_sample_and_log_prob()
         this_encode_logprob = model.encoder(this_aa_sample).log_prob(this_cg_sample)
