@@ -19,18 +19,18 @@ from prep_inputs import get_h_bond_info
 # Generally, need class to keep track of translational and rotational reference frames compared to global,
 # mapping between XYZ and BAT coordinates, and topology within a molecule
 # Will need all of this for decoding
-bead_dists = {'BB_n_XYZ': [tfp.distributions.Normal]*8*3,
-              'BB_n_BAT': [tfp.distributions.Normal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.Normal]*(3 + 1 + 5) + [tfp.distributions.VonMises]*5,
-              'SC1_n_XYZ': [tfp.distributions.Normal]*6*3,
-              'SC1_n_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
-              'SC2_XYZ': [tfp.distributions.Normal]*4*3,
-              'SC2_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
-              'SC3_XYZ': [tfp.distributions.Normal]*4*3,
-              'SC3_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
-              'BB_c_XYZ': [tfp.distributions.Normal]*7*3,
-              'BB_c_BAT': [tfp.distributions.Normal]*(5 + 7) + [tfp.distributions.VonMises]*7,
-              'SC1_c_XYZ': [tfp.distributions.Normal]*6*3,
-              'SC1_c_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+bead_dists = {'BB_n_XYZ': [tfp.distributions.TruncatedNormal]*8*3,
+              'BB_n_BAT': [tfp.distributions.TruncatedNormal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.TruncatedNormal]*(3 + 1 + 5) + [tfp.distributions.VonMises]*5,
+              'SC1_n_XYZ': [tfp.distributions.TruncatedNormal]*6*3,
+              'SC1_n_BAT': [tfp.distributions.TruncatedNormal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+              'SC2_XYZ': [tfp.distributions.TruncatedNormal]*4*3,
+              'SC2_BAT': [tfp.distributions.TruncatedNormal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'SC3_XYZ': [tfp.distributions.TruncatedNormal]*4*3,
+              'SC3_BAT': [tfp.distributions.TruncatedNormal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'BB_c_XYZ': [tfp.distributions.TruncatedNormal]*7*3,
+              'BB_c_BAT': [tfp.distributions.TruncatedNormal]*(5 + 7) + [tfp.distributions.VonMises]*7,
+              'SC1_c_XYZ': [tfp.distributions.TruncatedNormal]*6*3,
+              'SC1_c_BAT': [tfp.distributions.TruncatedNormal]*(3 + 6) + [tfp.distributions.VonMises]*6,
             }
 
 bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
@@ -184,8 +184,13 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         print("informed_latent is set to: %s"%informed_latent)
 
         if informed_latent:
+            # Define parameter transforms to match up with domains
+            # (only applicable for TruncatedNormal, but others will still work if done here)
+            param_transforms = [vaemolsim.dists.make_param_transform(dist_class=dist, domain=dom)
+                                for dist, dom in zip(dists, flow_domains[0])
+                               ]
             # Define the base distribution
-            latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
+            latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists, param_transforms=param_transforms)
  
         else:
             # Define base distribution
@@ -199,7 +204,7 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                 if dists[i] == tfp.distributions.Kumaraswamy:
                     latent_p1.append(1.0)
                     latent_p2.append(1.0)
-                elif dists[i] == tfp.distributions.Normal:
+                elif dists[i] == tfp.distributions.Normal or dists[i] == tfp.distributions.TruncatedNormal:
                     this_domain = flow_domains[0][i]
                     this_mean = 0.5*(this_domain[0] + this_domain[1])
                     # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
