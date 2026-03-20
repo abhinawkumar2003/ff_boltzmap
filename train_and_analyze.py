@@ -205,6 +205,9 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                     latent_p1.append(1.0)
                     latent_p2.append(1.0)
                 elif dists[i] == tfp.distributions.Normal or dists[i] == tfp.distributions.TruncatedNormal:
+                    # First need to drop TruncatedNormal and just use Normal - ok because setting variance to domain
+                    dists[i] = tfp.distributions.Normal
+                    # Then set variance to domain so extremely unlikely to sample outside
                     this_domain = flow_domains[0][i]
                     this_mean = 0.5*(this_domain[0] + this_domain[1])
                     # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
