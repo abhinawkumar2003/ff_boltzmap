@@ -1,4 +1,3 @@
-
 import sys, os
 import argparse
 import numpy as np
@@ -19,44 +18,44 @@ from prep_inputs import get_h_bond_info
 # Generally, need class to keep track of translational and rotational reference frames compared to global,
 # mapping between XYZ and BAT coordinates, and topology within a molecule
 # Will need all of this for decoding
-bead_dists = {'BB_n_XYZ': [tfp.distributions.Normal]*8*3,
-              'BB_n_BAT': [tfp.distributions.Normal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.Normal]*(3 + 1 + 5) + [tfp.distributions.VonMises]*5,
-              'SC1_n_XYZ': [tfp.distributions.Normal]*6*3,
-              'SC1_n_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
-              'SC2_XYZ': [tfp.distributions.Normal]*4*3,
-              'SC2_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
-              'SC3_XYZ': [tfp.distributions.Normal]*4*3,
-              'SC3_BAT': [tfp.distributions.Normal]*(2 + 4) + [tfp.distributions.VonMises]*4,
-              'BB_c_XYZ': [tfp.distributions.Normal]*7*3,
-              'BB_c_BAT': [tfp.distributions.Normal]*(5 + 7) + [tfp.distributions.VonMises]*7,
-              'SC1_c_XYZ': [tfp.distributions.Normal]*6*3,
-              'SC1_c_BAT': [tfp.distributions.Normal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+bead_dists = {'BB_n_XYZ': [tfp.distributions.TruncatedNormal]*8*3,
+              'BB_n_BAT': [tfp.distributions.TruncatedNormal]*3 + [tfp.distributions.VonMises, tfp.distributions.Kumaraswamy, tfp.distributions.VonMises] + [tfp.distributions.TruncatedNormal]*(3 + 1 + 5) + [tfp.distributions.VonMises]*5,
+              'SC1_n_XYZ': [tfp.distributions.TruncatedNormal]*6*3,
+              'SC1_n_BAT': [tfp.distributions.TruncatedNormal]*(3 + 6) + [tfp.distributions.VonMises]*6,
+              'SC2_XYZ': [tfp.distributions.TruncatedNormal]*4*3,
+              'SC2_BAT': [tfp.distributions.TruncatedNormal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'SC3_XYZ': [tfp.distributions.TruncatedNormal]*4*3,
+              'SC3_BAT': [tfp.distributions.TruncatedNormal]*(2 + 4) + [tfp.distributions.VonMises]*4,
+              'BB_c_XYZ': [tfp.distributions.TruncatedNormal]*7*3,
+              'BB_c_BAT': [tfp.distributions.TruncatedNormal]*(5 + 7) + [tfp.distributions.VonMises]*7,
+              'SC1_c_XYZ': [tfp.distributions.TruncatedNormal]*6*3,
+              'SC1_c_BAT': [tfp.distributions.TruncatedNormal]*(3 + 6) + [tfp.distributions.VonMises]*6,
             }
 
 bead_flow_domains = {'BB_n_XYZ': ( [[-10.0, 10.0]]*8*3,
                                    [[-10.0, 10.0]]*8*3 ),
-                     'BB_n_BAT': ( [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, 1.0], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 1 + 5) + [[-np.pi, np.pi]]*5,
-                                   [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, np.pi], [-np.pi, np.pi]] + [[0.0, 5.0]]*(3 + 1 + 5) + [[-np.pi, np.pi]]*5 ),
+                     'BB_n_BAT': ( [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, 1.0], [-np.pi, np.pi]] + [[0.0, 5.0]]*2 + [[0.0, np.pi]] + [[0.0, 5.0]] + [[0.0, np.pi]]*5 + [[-np.pi, np.pi]]*5,
+                                   [[-10.0, 10.0]]*3 + [[-np.pi, np.pi], [0.0, np.pi], [-np.pi, np.pi]] + [[0.0, 5.0]]*2 + [[0.0, np.pi]] + [[0.0, 5.0]] + [[0.0, np.pi]]*5 + [[-np.pi, np.pi]]*5 ),
                      'SC1_n_XYZ': ( [[-10.0, 10.0]]*6*3,
                                   [[-10.0, 10.0]]*6*3 ),
-                     'SC1_n_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
-                                  [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
+                     'SC1_n_BAT': ( [[0.0, 5.0]]*3 + [[0.0, np.pi]]*6 + [[-np.pi, np.pi]]*6,
+                                    [[0.0, 5.0]]*3 + [[0.0, np.pi]]*6 + [[-np.pi, np.pi]]*6 ),
                      'SC2_XYZ': ( [[-10.0, 10.0]]*4*3,
                                   [[-10.0, 10.0]]*4*3 ),
-                     'SC2_BAT': ( [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4,
-                                  [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4 ),
+                     'SC2_BAT': ( [[0.0, 5.0]]*2 + [[0.0, np.pi]]*4 + [[-np.pi, np.pi]]*4,
+                                  [[0.0, 5.0]]*2 + [[0.0, np.pi]]*4 + [[-np.pi, np.pi]]*4 ),
                      'SC3_XYZ': ( [[-10.0, 10.0]]*4*3,
                                   [[-10.0, 10.0]]*4*3 ),
-                     'SC3_BAT': ( [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4,
-                                  [[0.0, 5.0]]*(2 + 4) + [[-np.pi, np.pi]]*4 ),
+                     'SC3_BAT': ( [[0.0, 5.0]]*2 + [[0.0, np.pi]]*4 + [[-np.pi, np.pi]]*4,
+                                  [[0.0, 5.0]]*2 + [[0.0, np.pi]]*4 + [[-np.pi, np.pi]]*4 ),
                      'BB_c_XYZ': ( [[-10.0, 10.0]]*7*3,
                                    [[-10.0, 10.0]]*7*3 ),
-                     'BB_c_BAT': ( [[0.0, 5.0]]*(5 + 7) + [[-np.pi, np.pi]]*7,
-                                   [[0.0, 5.0]]*(5 + 7) + [[-np.pi, np.pi]]*7 ),
+                     'BB_c_BAT': ( [[0.0, 5.0]]*5 + [[0.0, np.pi]]*7 + [[-np.pi, np.pi]]*7,
+                                   [[0.0, 5.0]]*5 + [[0.0, np.pi]]*7 + [[-np.pi, np.pi]]*7 ),
                      'SC1_c_XYZ': ( [[-10.0, 10.0]]*6*3,
                                   [[-10.0, 10.0]]*6*3 ),
-                     'SC1_c_BAT': ( [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6,
-                                  [[0.0, 5.0]]*(3 + 6) + [[-np.pi, np.pi]]*6 ),
+                     'SC1_c_BAT': ( [[0.0, 5.0]]*3 + [[0.0, np.pi]]*6 + [[-np.pi, np.pi]]*6,
+                                    [[0.0, 5.0]]*3 + [[0.0, np.pi]]*6 + [[-np.pi, np.pi]]*6 ),
             }
 
 bead_embed = {'BB_n_XYZ': 50,
@@ -102,6 +101,39 @@ bead_atom_masses = {'BB_n_XYZ': [14.007, 1.008, 1.008, 12.011, 15.999, 12.011, 1
                     'SC1_c_XYZ': [12.011, 1.008, 1.008, 12.011, 12.011, 1.008],
                     'SC1_c_BAT': None,
                    }
+
+
+# ---------------------------------------------------------------------------
+# Torsion recentering helpers
+#
+# Ring/planar dihedrals (the VonMises DOFs) pile at the +/-pi seam of the
+# [-pi, pi] spline domain, where the RQS conditioner cannot smoothly shift a
+# mode and torsion-torsion coupling is lost (SC2 torsion block retained ~55%
+# vs ~100% for the angle block). Recentering each torsion by its circular mean
+# relocates the mode to 0 (the interior of the spline), restoring the
+# conditioner's ability to express coupling and relaxing the mild marginal
+# under-dispersion. The shift is data-driven, saved once per bead next to the
+# weights, applied to the TARGET during training and undone on the SAMPLES after
+# prediction -- so the saved npz stays in the original BAT frame and nothing
+# downstream (BAT->XYZ reconstruction, Cartesian RMSD figures) changes.
+#
+# Valid for UNIMODAL torsions straddling the seam (planar ring dihedrals at
+# ~180 deg, where the circular mean lands at ~+/-pi). For genuinely MULTIMODAL
+# torsions (backbone phi/psi, flexible chi in IDP ensembles) the circular mean
+# can fall in a low-density well and recentering may split a mode across the new
+# seam -- pass --recenter_torsions false for those beads and use periodic
+# circular RQS splines instead.
+# ---------------------------------------------------------------------------
+
+def torsion_mask(bead_spec):
+    """Boolean mask over a bead's DOFs selecting the VonMises (torsion) columns."""
+    return np.array([d == tfp.distributions.VonMises for d in bead_dists[bead_spec]])
+
+
+def circular_mean(angles):
+    """Circular mean of each column of `angles` ([N, n_tor]) in radians, in (-pi, pi]."""
+    return np.arctan2(np.sin(angles).mean(axis=0),
+                      np.cos(angles).mean(axis=0)).astype('float32')
 
 
 def make_com_removal_bijector(masses, dim=3):
@@ -184,8 +216,13 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
         print("informed_latent is set to: %s"%informed_latent)
 
         if informed_latent:
+            # Define parameter transforms to match up with domains
+            # (only applicable for TruncatedNormal, but others will still work if done here)
+            param_transforms = [vaemolsim.dists.make_param_transform(dist_class=dist, domain=dom)
+                                for dist, dom in zip(dists, flow_domains[0])
+                               ]
             # Define the base distribution
-            latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists)
+            latent_dist = vaemolsim.dists.IndependentBlockwise(len(dists), dists, param_transforms=param_transforms)
  
         else:
             # Define base distribution
@@ -199,7 +236,10 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                 if dists[i] == tfp.distributions.Kumaraswamy:
                     latent_p1.append(1.0)
                     latent_p2.append(1.0)
-                elif dists[i] == tfp.distributions.Normal:
+                elif dists[i] == tfp.distributions.Normal or dists[i] == tfp.distributions.TruncatedNormal:
+                    # First need to drop TruncatedNormal and just use Normal - ok because setting variance to domain
+                    dists[i] = tfp.distributions.Normal
+                    # Then set variance to domain so extremely unlikely to sample outside
                     this_domain = flow_domains[0][i]
                     this_mean = 0.5*(this_domain[0] + this_domain[1])
                     # std will be 1 for -10 to 10 domain and 0.25 for 0 to 5 domain
@@ -316,6 +356,10 @@ def train_model(arg_list):
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--data', nargs='+', help='files containing training data')
     parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
+    parser.add_argument('--recenter_torsions', choices=['true', 'false'], default='true',
+                        help='Recenter torsion (VonMises) DOFs by their circular mean during training '
+                             'so their mode sits at the interior of the spline (default true). '
+                             'Set false for beads with multimodal torsions (e.g. backbone).')
 
     args = parser.parse_args(arg_list)
 
@@ -324,6 +368,8 @@ def train_model(arg_list):
 
     if args.coord_system not in ['XYZ', 'BAT']:
         raise ValueError('coord_system must be XYZ or BAT, but was %s'%args.coord_system)
+
+    bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
 
     # Read in data, randomly splitting based on .tfrecord files
     # Means will not be exactly 90/10, but will be close-ish
@@ -340,12 +386,58 @@ def train_model(arg_list):
     train_dset = tf_data_io.read_dataset(train_files, 38)
     val_dset = tf_data_io.read_dataset(val_files, 38)
 
-    # Should shuffle and batch training dataset (also set up prefetching)
-    # For validation, just batch and prefetch
-    train_dset = train_dset.shuffle(10000, reshuffle_each_iteration=True).repeat().ragged_batch(64, drop_remainder=True).prefetch(tf.data.AUTOTUNE)
-    val_dset = val_dset.ragged_batch(64).prefetch(tf.data.AUTOTUNE)
+    # Should shuffle and batch training dataset (prefetch added after optional recentering)
+    # For validation, just batch (prefetch added after optional recentering)
+    train_dset = train_dset.shuffle(10000, reshuffle_each_iteration=True).repeat().ragged_batch(64, drop_remainder=True)
+    val_dset = val_dset.ragged_batch(64)
 
-    bead_spec = '%s_%s'%(args.bead_type, args.coord_system)
+    # --- Torsion recentering -------------------------------------------------
+    # Only torsion (VonMises) columns are shifted, by their data-driven circular
+    # mean, so their mode lands at 0 inside the spline domain. Bonds/angles and
+    # any bead without torsions are untouched (mask is all-False -> no-op). The
+    # shift is saved next to the weights for the analysis step to undo.
+    if args.recenter_torsions == 'true':
+        tmask = torsion_mask(bead_spec)
+
+        # Circular mean of torsions from a finite scan of the (still-unmapped) val set
+        if tmask.any():
+            tor_vals = []
+            for _, tgt in iter(val_dset):
+                tor_vals.append(tgt.numpy()[:, tmask])
+            cmean = circular_mean(np.vstack(tor_vals))
+        else:
+            cmean = np.zeros(0, dtype='float32')
+
+        os.makedirs('%s_decoder'%bead_spec, exist_ok=True)
+        shift_save_path = os.path.join('%s_decoder'%bead_spec, '%s_tor_shift.npy'%bead_spec)
+        np.save(shift_save_path, cmean)
+        print('Recentering %d torsion DOF(s) for %s; circular means (rad): %s -> saved %s'
+              % (int(tmask.sum()), bead_spec, np.array2string(cmean, precision=3), shift_save_path))
+
+        # Dense shift vector over all DOFs (zeros on non-torsion columns)
+        shift_full = np.zeros(len(tmask), dtype='float32')
+        shift_full[tmask] = cmean
+        tmask_row = tf.constant(tmask.reshape(1, -1))            # [1, n_dof] bool
+        shift_row = tf.constant(shift_full.reshape(1, -1))       # [1, n_dof] float32
+
+        def recenter(inp, target):
+            # Wrap (target - shift) back into [-pi, pi]; apply only on torsion columns
+            wrapped = tf.math.floormod(target - shift_row + np.pi, 2.0*np.pi) - np.pi
+            return inp, tf.where(tmask_row, wrapped, target)
+
+        train_dset = train_dset.map(recenter, num_parallel_calls=tf.data.AUTOTUNE)
+        val_dset = val_dset.map(recenter, num_parallel_calls=tf.data.AUTOTUNE)
+    else:
+        # Remove any stale shift so the analysis step does not un-recenter by mistake
+        stale_shift = os.path.join('%s_decoder'%bead_spec, '%s_tor_shift.npy'%bead_spec)
+        if os.path.exists(stale_shift):
+            os.remove(stale_shift)
+        print('Torsion recentering disabled for %s (--recenter_torsions false).'%bead_spec)
+    # -------------------------------------------------------------------------
+
+    # Set up prefetching now that any recentering map is in place
+    train_dset = train_dset.prefetch(tf.data.AUTOTUNE)
+    val_dset = val_dset.prefetch(tf.data.AUTOTUNE)
 
     # Use normalized flow based on the argument passed
     use_normalizing_flow = args.use_normalizing_flow
@@ -432,6 +524,29 @@ def analyze_single_model(arg_list):
     # (in the specified coordinate system)
     samples = model.predict(dset, verbose=2)
 
+    # --- Undo torsion recentering --------------------------------------------
+    # If this bead was trained with recentering, a per-bead shift was saved next
+    # to the weights. Add it back to the torsion columns and wrap to [-pi, pi] so
+    # the saved samples are in the original BAT frame, matching the targets and
+    # everything downstream (BAT->XYZ, RMSD). If no shift file exists, the model
+    # was trained without recentering and the samples are left untouched.
+    shift_candidates = [
+        os.path.join(os.path.dirname(args.model_ckpt) if args.model_ckpt else '', '%s_tor_shift.npy'%bead_spec),
+        os.path.join('%s_decoder'%bead_spec, '%s_tor_shift.npy'%bead_spec),
+    ]
+    shift_path = next((p for p in shift_candidates if p and os.path.exists(p)), None)
+    if shift_path is not None:
+        tmask = torsion_mask(bead_spec)
+        cmean = np.load(shift_path)
+        if tmask.any() and cmean.size > 0:
+            tor = samples[:, tmask] + cmean
+            samples[:, tmask] = (tor + np.pi) % (2.0*np.pi) - np.pi
+            print('Un-recentered %d torsion DOF(s) for %s using shift from %s.'
+                  % (int(tmask.sum()), bead_spec, shift_path))
+    else:
+        print('No torsion shift found for %s; samples assumed already in original frame.'%bead_spec)
+    # -------------------------------------------------------------------------
+
     # Extract only targets for comparison
     targets = []
     for (inputs, target) in iter(dset):
@@ -452,4 +567,3 @@ if __name__ == '__main__':
         analyze_single_model(sys.argv[2:])
     else:
         print("Argumnent \'%s\' not recognized. For the first argument, supply either \'train\' or \'analyze_single\'."%sys.argv[1])
-
