@@ -1,3 +1,5 @@
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import pickle
 import numpy as np
@@ -218,8 +220,12 @@ class MolBackmapping(tf.Module):
 
                     # Augment log-probability for transformation from BAT to XYZ coordinates
                     n_bonds = len(self.bat_obj_list[i]._torsions)
-                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
-                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
+                    #det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
+                    #det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
+                    
+                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.abs(tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)]))
+                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(tf.maximum(det_jac_bat_to_xyz, 1e-30)), axis=1)
+
                     prob = prob - det_jac_bat_to_xyz
 
                 else:
@@ -236,10 +242,16 @@ class MolBackmapping(tf.Module):
                     # Augment log-probability for transformation from BAT to XYZ coordinates
                     # Different if root included since also need external DOF bond length and angle, and for third root atom
                     n_bonds = len(self.bat_obj_list[i]._torsions)
-                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
-                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
-                    det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 6]**2) * tf.sin(full_bat_sample[:, 4]))
-                    det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 7]**2) * tf.sin(full_bat_sample[:, 8]))
+                    #det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)])
+                    #det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(det_jac_bat_to_xyz), axis=1)
+                    #det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 6]**2) * tf.sin(full_bat_sample[:, 4]))
+                    #det_jac_bat_to_xyz += tf.math.log((full_bat_sample[:, 7]**2) * tf.sin(full_bat_sample[:, 8]))
+
+
+                    det_jac_bat_to_xyz = (full_bat_sample[:, 9:(9+n_bonds)]**2) * tf.abs(tf.sin(full_bat_sample[:, (9+n_bonds):(9+2*n_bonds)]))
+                    det_jac_bat_to_xyz = tf.reduce_sum(tf.math.log(tf.maximum(det_jac_bat_to_xyz, 1e-30)), axis=1)
+                    det_jac_bat_to_xyz += tf.math.log(tf.maximum((full_bat_sample[:, 6]**2) * tf.abs(tf.sin(full_bat_sample[:, 4])), 1e-30))
+                    det_jac_bat_to_xyz += tf.math.log(tf.maximum((full_bat_sample[:, 7]**2) * tf.abs(tf.sin(full_bat_sample[:, 8])), 1e-30))
                     prob = prob - det_jac_bat_to_xyz
 
                 # Go from BAT to XYZ
@@ -267,6 +279,177 @@ class MolBackmapping(tf.Module):
         decoded_log_probs = tf.math.reduce_sum(decoded_log_probs.stack(), axis=0)
 
         return decoded_configs, decoded_log_probs
+
+def backmap_from_cg_coords(
+    aa_ref_pdb,
+    cg_coords,
+    coord_system,
+    use_normalizing_flow,
+    model_dir="./",
+    bat_obj_dir="./",
+    box_dims=None,
+    _cache=None,
+):
+    """
+    Backmap directly from CG coordinates (N_frames, N_mols, 8, 3) without AA trajectory input.
+
+    Parameters
+    ----------
+    aa_ref_pdb : str
+        Reference AA PDB used for topology, naming, one-hot types, and output atom ordering.
+    cg_coords : np.ndarray
+        CG coordinates shaped (N_frames, N_mols, 8, 3).
+    coord_system : str
+        'XYZ' or 'BAT'
+    use_normalizing_flow : bool
+        True/False
+    model_dir : str
+        Directory containing trained model weights.
+    bat_obj_dir : str
+        Directory containing pickled BAT objects (only needed for coord_system='BAT').
+    box_dims : array-like or None
+        If None, disables effective wrapping by using a huge box.
+
+    Returns
+    -------
+    decoded_aa_coords : np.ndarray
+        Shape (N_frames, N_atoms_total, 3)
+    decoded_log_probs : np.ndarray
+        Shape (N_frames,)
+    """
+    import numpy as np
+    import tensorflow as tf
+    import MDAnalysis as mda
+    from openmm import app as mmapp
+
+    # --- sanity checks ---
+    cg_coords = np.asarray(cg_coords, dtype=np.float32)
+    if cg_coords.ndim != 4 or cg_coords.shape[2:] != (8, 3):
+        raise ValueError(f"cg_coords must have shape (N_frames, N_mols, 8, 3). Got: {cg_coords.shape}")
+
+    # --- cache fast-path: reuse models + topology from first call ---
+    if _cache is not None and 'mol_backmapping' in _cache:
+        decoded_aa_coords, decoded_log_probs = backmap_mols(
+            _cache['mol_backmapping'],
+            cg_coords,
+            _cache['per_mol_onehot_aa'],
+            _cache['per_mol_onehot_cg'],
+        )
+        decoded_aa_coords = np.reshape(decoded_aa_coords, (decoded_aa_coords.shape[0], -1, 3))
+        decoded_aa_coords = decoded_aa_coords[:, _cache['aa_indices'], :]
+        return decoded_aa_coords, decoded_log_probs
+
+    # Reference AA structure defines topology + naming
+    mm_pdb = mmapp.PDBFile(aa_ref_pdb)
+    mm_pdb = prep_inputs.modify_pdb_naming(mm_pdb)
+
+    # Build a reference Universe from the AA PDB positions (needed for atom-group name lists + reordering)
+    # NOTE: MDAnalysis positions are in Angstrom; OpenMM here is in nm. It’s OK since we only use topology/indices.
+    # Build a reference Universe (only for topology/indices)
+    # Convert OpenMM Quantity Vec3 positions -> float array in nanometers
+    
+    # Build a reference Universe (only for topology/indices)
+    # Robust conversion: works whether positions are Quantity or plain floats
+    try:
+        from openmm import unit
+    except Exception:
+        unit = None  # if no unit module, treat as unitless floats
+
+    ref_xyz = np.zeros((len(mm_pdb.positions), 3), dtype=np.float32)
+
+    def _to_float_ang(x):
+        # Quantity case (OpenMM with units)
+        if hasattr(x, "value_in_unit") and unit is not None:
+            return float(x.value_in_unit(unit.angstrom))
+        # Plain float case
+        return float(x)
+
+    for i, pos in enumerate(mm_pdb.positions):
+        # pos may be Vec3 with x/y/z as Quantity OR float
+        ref_xyz[i, 0] = _to_float_ang(pos[0] if hasattr(pos, "__getitem__") else pos.x)
+        ref_xyz[i, 1] = _to_float_ang(pos[1] if hasattr(pos, "__getitem__") else pos.y)
+        ref_xyz[i, 2] = _to_float_ang(pos[2] if hasattr(pos, "__getitem__") else pos.z)
+
+    uni_ref = mda.Universe(mm_pdb.topology, ref_xyz)
+
+    # One-hot setup (same logic as backmap_traj)
+    n_cg_types = 10
+    _, unique_a_types, atom_type_dict = prep_inputs.get_unique_atom_types(mm_pdb)
+    tot_types = n_cg_types + 2 * len(unique_a_types)
+
+    aa_atom_names = prep_inputs.get_atom_names_per_cg(uni_ref)
+    per_mol_onehot_aa = build_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types)
+    per_mol_onehot_cg = prep_inputs.build_per_mol_cg_onehot(tot_types)
+
+    internal_onehot_aa = prep_inputs.build_internal_aa_onehot(
+        aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types
+    )
+    internal_onehot_cg = prep_inputs.build_internal_cg_onehot(tot_types)
+    internal_onehot_aa[0] = internal_onehot_aa[1]  # keep your tracing workaround
+
+    # BAT objects if needed
+    if coord_system == "XYZ":
+        bat_objs = None
+    elif coord_system == "BAT":
+        bat_objs = load_bat_objs(bat_obj_dir)
+    else:
+        raise ValueError("coord_system must be 'XYZ' or 'BAT'")
+
+    # Box dims (if None, effectively disable PBC wrapping)
+    if box_dims is None:
+        box_dims = np.array([1e9, 1e9, 1e9], dtype=np.float32)
+
+    # Create the sequential single-molecule backmapping module
+    mol_backmapping = MolBackmapping(
+        [tf.cast(onehot, tf.float32) for onehot in internal_onehot_aa],
+        [tf.cast(onehot, tf.float32) for onehot in internal_onehot_cg],
+        use_normalizing_flow,
+        tf.cast(box_dims, tf.float32),
+        bat_objs=bat_objs,
+        mol_cg_atom_names=aa_atom_names,
+        model_dir=model_dir,
+    )
+
+    # Perform backmapping for all molecules present in cg_coords
+    decoded_aa_coords, decoded_log_probs = backmap_mols(
+        mol_backmapping,
+        cg_coords,
+        per_mol_onehot_aa,
+        per_mol_onehot_cg,
+        mol_ids=None,
+        aa_coords=None,
+        aa_onehot=None,
+    )
+
+    # Reorder decoded AA coords to match AA topology atom ordering (same as backmap_traj)
+    bb_sel_str = "name " + " or name ".join(prep_inputs.bb_atom_names)
+    sc1_sel_str = "name " + " or name ".join(prep_inputs.sc1_atom_names)
+    sc2_sel_str = "name " + " or name ".join(prep_inputs.sc2_atom_names)
+    sc3_sel_str = "name " + " or name ".join(prep_inputs.sc3_atom_names)
+
+    rev_aa_indices = []
+    for seg_i in range(len(uni_ref.segments)):
+        mol_aa_ag = uni_ref.select_atoms(f"segid {seg_i}")
+        for r in range(len(mol_aa_ag.residues)):
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(bb_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc1_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc2_sel_str).indices)
+            rev_aa_indices.append(mol_aa_ag.residues[r].atoms.select_atoms(sc3_sel_str).indices)
+
+    rev_aa_indices = np.concatenate(rev_aa_indices, axis=0)
+    aa_indices = np.argsort(rev_aa_indices)
+
+    decoded_aa_coords = np.reshape(decoded_aa_coords, (decoded_aa_coords.shape[0], -1, 3))
+    decoded_aa_coords = decoded_aa_coords[:, aa_indices, :]
+
+    # Save to cache for reuse across chunks
+    if _cache is not None:
+        _cache['mol_backmapping'] = mol_backmapping
+        _cache['per_mol_onehot_aa'] = per_mol_onehot_aa
+        _cache['per_mol_onehot_cg'] = per_mol_onehot_cg
+        _cache['aa_indices'] = aa_indices
+
+    return decoded_aa_coords, decoded_log_probs
 
 
 def build_aa_onehot(aa_atom_names, unique_a_types, atom_type_dict, n_cg_types, tot_types):
@@ -346,7 +529,8 @@ def backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_c
         # Collect coordinates
         this_cg = cg_coords[:, ind, :, :]
         this_other_cg = np.concatenate([cg_coords[:, :ind, :, :], cg_coords[:, (ind+1):, :, :]], axis=1)
-        this_other_cg_onehot = np.tile(per_mol_onehot_cg, (this_other_cg.shape[0], this_other_cg.shape[1], 1, 1))
+        #this_other_cg_onehot = np.tile(per_mol_onehot_cg, (this_other_cg.shape[0], this_other_cg.shape[1], 1, 1))
+        this_other_cg_onehot = np.tile(per_mol_onehot_cg[None, None, :, :], (n_frames, this_other_cg.shape[1], 1, 1))
         this_other_coords = np.concatenate([np.reshape(this_other_cg, (n_frames, -1, 3)), aa_coords] + decoded_coords, axis=1)
         this_other_onehot = np.concatenate([np.reshape(this_other_cg_onehot, (n_frames, -1, 38)), aa_onehot] + decoded_onehot, axis=1)
 
@@ -357,7 +541,7 @@ def backmap_mols(mol_backmapping, cg_coords, per_mol_onehot_aa, per_mol_onehot_c
                                                                      )
 
         # Store result
-        decoded_coords.append(this_decoded_coords)
+        decoded_coords.append(this_decoded_coords.numpy())
         decoded_log_probs.append(this_decoded_log_probs.numpy())
         decoded_onehot.append(per_mol_onehot_aa)
 
@@ -479,4 +663,3 @@ def backmap_traj(aa_ref_pdb, aa_traj_file, coord_system, use_normalizing_flow, m
     # new_unit.select_atoms('all').write('backmapped_traj.nc', frames='all')
 
     return decoded_aa_coords, decoded_log_probs
-
