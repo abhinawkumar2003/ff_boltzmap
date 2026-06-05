@@ -63,10 +63,10 @@ bead_embed = {'BB_n_XYZ': 50,
               'BB_n_BAT': 50,
               'SC1_n_XYZ': 30,
               'SC1_n_BAT': 30,
-              'SC2_XYZ': 20,
-              'SC2_BAT': 20,
-              'SC3_XYZ': 20,
-              'SC3_BAT': 20,
+              'SC2_XYZ': 30,
+              'SC2_BAT': 30,
+              'SC3_XYZ': 30,
+              'SC3_BAT': 30,
               'BB_c_XYZ': 50,
               'BB_c_BAT': 50,
               'SC1_c_XYZ': 30,
@@ -77,10 +77,10 @@ bead_informed = {'BB_n_XYZ': True,
                  'BB_n_BAT': True,
                  'SC1_n_XYZ': True,
                  'SC1_n_BAT': True,
-                 'SC2_XYZ': False,
-                 'SC2_BAT': False,
-                 'SC3_XYZ': False,
-                 'SC3_BAT': False,
+                 'SC2_XYZ': True,
+                 'SC2_BAT': True,
+                 'SC3_XYZ': True,
+                 'SC3_BAT': True,
                  'BB_c_XYZ': True,
                  'BB_c_BAT': True,
                  'SC1_c_XYZ': True,
@@ -226,8 +226,8 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
                                                 )
 
         # Define flow-based decoder
-        pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [0, 1], from_target=False)
-        post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [0, 1], from_target=True)
+        pre_transform = vaemolsim.flows.make_domain_transform(flow_domains[0], [-np.pi, np.pi], from_target=False)
+        post_transform = vaemolsim.flows.make_domain_transform(flow_domains[1], [-np.pi, np.pi], from_target=True)
 
         if masses is not None:
             com_removal = make_com_removal_bijector(masses)
@@ -240,12 +240,13 @@ def build_model(dists, flow_domains, bead_spec, embed_dim, use_normalizing_flow,
             num_blocks=3,  # Three RQS flows, middle with "random" ordering
             order_seed=42,  # Setting seed makes order deterministic (so can load weights)
             rqs_params={
-                'bin_range': [0, 1],  # Mapping to and from this with transforms
+                'bin_range': [-np.pi, np.pi],  # Mapping to and from this with transforms (need so works with periodic DOFs)
                 'num_bins': 20,
                 'hidden_dim': hidden_dim,
                 'conditional': True,
                 'conditional_event_shape': embed_dim+9, # For rotation equivariance, add 9 to embed_dim
             },
+            periodic_dofs=[(d == tfp.distributions.VonMises) for d in dists], # Periodic where have von Mises for torsions
             batch_norm=False,  # Batch norm messes with fixed domain for periodic flows
             before_flow_transform=pre_transform,
             after_flow_transform=post_transform,
