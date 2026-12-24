@@ -5,7 +5,7 @@ channels:
 
 dependencies:
   - python<=3.11
-  - numpy
+  - numpy=1.26.4
   - scipy
   - matplotlib
   - netcdf4
@@ -15,7 +15,7 @@ dependencies:
   - ipywidgets=7
   - nglview
   - parmed
-  - mdanalysis
+  - mdanalysis=2.4.3
   - mdtraj
   - mbuild
   - pdbfixer
