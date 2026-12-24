@@ -1,4 +1,3 @@
-
 import sys, os
 import argparse
 import numpy as np
@@ -369,7 +368,7 @@ def train_model(arg_list):
                        )
 
     # Set optimizer and compile
-    model.compile(tf.keras.optimizers.Adam(),
+    model.compile(tf.keras.optimizers.Adam(global_clipnorm=1.0),
                   loss=vaemolsim.losses.LogProbLoss(),
                  )
 
@@ -427,7 +426,7 @@ def analyze_single_model(arg_list):
                        )
 
     # Compile and pass data to build
-    model.compile(tf.keras.optimizers.Adam(),
+    model.compile(tf.keras.optimizers.Adam(global_clipnorm=1.0),
                   loss=vaemolsim.losses.LogProbLoss(),
                  )
     build_data = next(iter(dset))[0]
@@ -461,4 +460,3 @@ if __name__ == '__main__':
         analyze_single_model(sys.argv[2:])
     else:
         print("Argumnent \'%s\' not recognized. For the first argument, supply either \'train\' or \'analyze_single\'."%sys.argv[1])
-
