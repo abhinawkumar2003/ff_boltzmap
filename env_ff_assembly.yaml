@@ -22,6 +22,7 @@ dependencies:
   - openmm
   - pip
   - pip:
-      - tensorflow<=2.15
-      - tensorflow-probability<=0.23
+      - tensorflow==2.15.0
+      - tensorflow-probability==0.23.0
       - geometric-algebra-attention
+      - git+https://git.uark.edu/jm217/vae-mol-sim.git@01caef5e48525c93496062b5ca340b9abf00bf54
