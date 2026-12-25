@@ -177,7 +177,7 @@ def panel(md, fl, d, nbins):
 REACH, LABEL_GAP = 1.4, 1.2     # mm a label may reach past the frame; min gap between labels
 ANGULAR = ("extrot", "angle", "primary", "offset")   # drawn in degrees
 BBN_DIR = DATA / "analysis" / "fig04"
-BEAD_DIR = HERE.parent / "fig_bead_fragments"       # the VMD renders of the other beads (make_fig_bead.py)
+BEAD_DIR = DATA / "analysis" / "figS03_S07"
 INSET_LABEL = "bbn_inset"                           # the inset's axes: its atom labels may sit inside it
 S_ATOM, S_SUBSCRIPT = 8.0, 7.5                      # pt: atom labels of the inset; the N of BB_N
 HEAD_GAP = 2.0                                      # mm from the inset's box to its heading on the right
@@ -221,13 +221,13 @@ def bead_inset(L, box, cx, bead, max_mm_per_A=None):
     (make_fig_bbn's for BB_N, make_fig_bead's for the others) at the inset's printed scale. Returns
     the inset's facts."""
     from PIL import Image
+    from figures.fig04 import inset_utils as mb
+
     if bead == "BB_n":
-        from figures.fig04 import inset_utils as mb
         rdir, stem = BBN_DIR / "render", "bbn"
     else:
-        sys.path.insert(0, str(BEAD_DIR))
-        import make_fig_bead as mb               # place_labels (with the bead's bonds)
         rdir, stem = BEAD_DIR / "render", BEADS[bead]["render"]
+
     g = np.load(rdir / f"{stem}_geometry.npz")
     big = Image.open(rdir / f"{stem}.png").convert("RGB")
     rgb = np.asarray(big.resize((big.width // 2, big.height // 2), Image.LANCZOS)).astype(float) / 255
@@ -821,15 +821,21 @@ def draw(nbins=40, floor=True, jsd=True, inset=False, bead="BB_n"):
 
 
 def stem_for(nbins=40, floor=True, jsd=True, inset=False, bead="BB_n"):
-    if bead == "BB_n" and nbins == 40 and not jsd and inset:
-        return "bat_distribution_bbn"
+    """Return the output filename for each bead distribution plot."""
+    name = bead.lower().replace("_", "")
+    stem = f"bat_distribution_{name}"
 
-    if bead != "BB_n":                           # the other beads (--no-jsd only), in beads/
-        return ("beads/fig04_bat_clean" + ("" if nbins == 40 else f"_bins{nbins}") + f"_nojsd_{bead}"
-                + ("" if inset else "_noinset"))
-    if not jsd:                                  # no panel (b): the floor does not apply
-        return "fig04_bat_clean" + ("" if nbins == 40 else f"_bins{nbins}") + "_nojsd" + ("_bbn" if inset else "")
-    return "fig04_bat_clean" + ("" if nbins == 40 else f"_bins{nbins}") + ("" if floor else "_nofloor")
+    if nbins != 40:
+        stem += f"_bins{nbins}"
+
+    if jsd:
+        stem += "_jsd"
+        if not floor:
+            stem += "_nofloor"
+    elif not inset:
+        stem += "_noinset"
+
+    return stem
 
 
 def style():
