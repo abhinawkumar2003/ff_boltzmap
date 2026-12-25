@@ -406,7 +406,14 @@ def analyze_single_model(arg_list):
 
     parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify if the normalized flow is used (true or false)')
 
+    parser.add_argument('--out-dir', default='.', help='Directory for saving samples and targets')
+
+    parser.add_argument('--seed', type=int, default=None, help='Random seed for model sampling')
+
     args = parser.parse_args(arg_list)
+
+    if args.seed is not None:
+        tf.keras.utils.set_random_seed(args.seed)
 
     # Read in data
     dset = tf_data_io.read_dataset(args.data, 38)
@@ -447,11 +454,15 @@ def analyze_single_model(arg_list):
     targets = np.vstack(targets)
 
     # Save samples and targets in npz format
-    np.savez('%s_samples_targets.npz'%bead_spec,
-             samples=samples,
-             targets=targets,
-            )
+    os.makedirs(args.out_dir, exist_ok=True)
 
+    out_file = os.path.join(
+        args.out_dir, f'{bead_spec}_samples_targets.npz'
+    )
+
+    np.savez(out_file, samples=samples, targets=targets)
+
+    return out_file
 
 if __name__ == '__main__':
     if sys.argv[1] == 'train':
