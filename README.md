@@ -34,8 +34,7 @@ conda activate ff_assembly
 
 The environment pins TensorFlow 2.15.0, TensorFlow Probability 0.23.0,
 NumPy 1.26.4, MDAnalysis 2.4.3, geometric-algebra-attention 0.5.1 and
-vae-mol-sim at commit 01caef5 (installed from GitLab by pip; no manual
-step). Run every command from the repository root.
+vae-mol-sim at commit 01caef5 (installed from GitLab by pip). Run every command from the repository root.
 
 ## Data
 
@@ -196,16 +195,11 @@ mkdir -p outputs/fig03/predictions
 cp data/decodes/teacher_forced_10k/*_BAT_samples_targets.npz outputs/fig03/predictions/
 ```
 
-## Known issues
+## More comments
 
 - **`steps_per_epoch` in `train_and_analyze.py`** is hard-coded to
   3,375. The June 2026 decoders BB_n, SC1_n, BB_c and SC1_c were
-  trained with 1,687 steps per epoch (⌊108,000 records / 64⌋; their
-  checkpoints confirm it), SC2 and SC3 with 3,375. Retraining those four
+  trained with 1,687 steps per epoch (⌊108,000 records / 64⌋; SC2 and SC3 with 3,375. Retraining those four
   with the script as it is would not repeat the paper's runs.
 - **Fig 4 and the MI figures** read the teacher-forced predictions from
   `outputs/fig03/predictions/` (see above), not from `data/`.
-- **Supporting Information text**: Table S2 does not list the gradient
-  clipping (global norm 1.0); the paragraph before Table S2 cites the
-  wrong table for the dimensions and parameter counts; the Fig S14
-  caption describes an older six-panel version of the figure.
