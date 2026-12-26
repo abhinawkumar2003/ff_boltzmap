@@ -102,6 +102,18 @@ bead_atom_masses = {'BB_n_XYZ': [14.007, 1.008, 1.008, 12.011, 15.999, 12.011, 1
                     'SC1_c_BAT': None,
                    }
 
+# Training batches per epoch, floor(training records / 64), as in the June 2026 training
+# (confirmed by the Adam iteration counts in the checkpoints): 108 training molecules x
+# 1,000 frames = 108,000 records, or 216,000 for SC2 and SC3, which train on both residues.
+# Override with --steps_per_epoch when the training records differ.
+steps_per_epoch = {'BB_n': 1687,
+                   'SC1_n': 1687,
+                   'SC2': 3375,
+                   'SC3': 3375,
+                   'BB_c': 1687,
+                   'SC1_c': 1687,
+                  }
+
 
 def make_com_removal_bijector(masses, dim=3):
     """
@@ -324,6 +336,8 @@ def train_model(arg_list):
     parser.add_argument('coord_system', help='coordinate system for decoding can be XYZ or BAT')
     parser.add_argument('--data', nargs='+', help='files containing training data')
     parser.add_argument('--use_normalizing_flow', choices=['true', 'false'], help='Specify whether to use normalized flow (true or false)')
+    parser.add_argument('--steps_per_epoch', type=int, default=None,
+                        help='training batches per epoch (default: the June 2026 value of the bead, 1687 or 3375)')
 
     args = parser.parse_args(arg_list)
 
@@ -382,8 +396,10 @@ def train_model(arg_list):
                      tf.keras.callbacks.TerminateOnNaN(),
                     ]
 
-    # Fit the model (assume max of 240,000 samples with batch size of 64)
-    history = model.fit(train_dset, epochs=100, validation_data=val_dset, steps_per_epoch=3375, verbose=2, callbacks=callback_list)
+    # Fit the model: one epoch is about one pass over the training records in batches of 64
+    n_steps = args.steps_per_epoch or steps_per_epoch[args.bead_type]
+    print('Training %s for 100 epochs of %i steps'%(bead_spec, n_steps))
+    history = model.fit(train_dset, epochs=100, validation_data=val_dset, steps_per_epoch=n_steps, verbose=2, callbacks=callback_list)
 
     print(model.summary())
 

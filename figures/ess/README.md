@@ -109,11 +109,3 @@ All generated files are stored under `outputs/ess/`.
 | `ess_runs.csv` | Raw, Ionides and P99.00 ESS and U − U_ref of each stage and run |
 | `table1.md` | Table 1: mean ± SD, followed by the four run values (paper run †) |
 | `table1_cells.csv` | Mean, SD and run values of every cell, full precision |
-
-## Notes
-
-- The PSIS k-hat diagnostic is not calculated: it is not reported in
-  the paper (see `ess_tools.py`).
-- The paper's earlier "off-site share" column (kept structures with a
-  bead more than 0.05 Å from its CG site) is not in the published
-  table and is not calculated here.

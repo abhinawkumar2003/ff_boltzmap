@@ -137,6 +137,6 @@ Every MI value equals the archived values in `data/analysis/mi/` and
 - `selected_pairs.csv` lists the rows of the published tables, which
   were chosen on an earlier 417-frame analysis; they are not the
   top-ranked pairs of the 10,000-frame analysis.
-- The root scripts `plot_mi_knn.py` and `plot_mi_kl_div.py` are from
-  the original GitLab code and use a different estimator (scikit-learn,
+- `legacy/plot_mi_knn.py` and `legacy/plot_mi_kl_div.py` are from the
+  original GitLab code and use a different estimator (scikit-learn,
   k = 3, not periodic); they are not used for the paper figures.
