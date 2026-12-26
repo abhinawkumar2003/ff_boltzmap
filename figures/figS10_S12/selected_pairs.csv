@@ -1,0 +1,29 @@
+table,row,i,j,coord_A,coord_B,coord_A_display,coord_B_display,beads_display
+within,1,39,40,tors O2-C2-CA2-N2 [BB_c],tors OXT2-C2-CA2-N2 [BB_c],$\psi_2$ O-C-CA-N,OXT-C-CA-N,BB$_c$
+within,2,12,13,tors CG1-CB1-CA1-N1 [SC1_n],tors CD11-CG1-CB1-CA1 [SC1_n],$\chi_1$ CG-CB-CA-N,$\chi_2$ CD1-CG-CB-CA,SC1$_n$
+within,3,50,51,angl CE12-CD12-CG2 [SC2_c],angl CZ2-CE12-CD12 [SC2_c],angle CE1-CD1-CG,CZ-CE1-CD1,SC2$_c$
+within,4,48,49,tors CG2-CB2-CA2-N2 [SC1_c],tors CD12-CG2-CB2-CA2 [SC1_c],$\chi_1$ CG-CB-CA-N,$\chi_2$ CD1-CG-CB-CA,SC1$_c$
+within,5,14,15,angl CE11-CD11-CG1 [SC2_n],angl CZ1-CE11-CD11 [SC2_n],angle CE1-CD1-CG,CZ-CE1-CD1,SC2$_n$
+within,6,29,30,angl O2-C2-CA2 [BB_c],angl OXT2-C2-CA2 [BB_c],angle O-C-CA,OXT-C-CA,BB$_c$
+within,7,47,48,tors CB2-CA2-N2-C1 [SC1_c],tors CG2-CB2-CA2-N2 [SC1_c],$\varphi_2$ CB-CA-N-C,$\chi_1$ CG-CB-CA-N,SC1$_c$
+within,8,41,48,angl CB2-CA2-N2 [SC1_c],tors CG2-CB2-CA2-N2 [SC1_c],angle CB-CA-N,$\chi_1$ CG-CB-CA-N,SC1$_c$
+within,9,28,40,angl C2-CA2-N2 [BB_c],tors OXT2-C2-CA2-N2 [BB_c],angle C-CA-N,OXT-C-CA-N,BB$_c$
+within,10,54,55,tors CE12-CD12-CG2-CB2 [SC2_c],tors CZ2-CE12-CD12-CG2 [SC2_c],ring CE1-CD1-CG-CB,CZ-CE1-CD1-CG,SC2$_c$
+within,11,41,47,angl CB2-CA2-N2 [SC1_c],tors CB2-CA2-N2-C1 [SC1_c],angle CB-CA-N,$\varphi_2$ CB-CA-N-C,SC1$_c$
+within,12,28,39,angl C2-CA2-N2 [BB_c],tors O2-C2-CA2-N2 [BB_c],angle C-CA-N,$\psi_2$ O-C-CA-N,BB$_c$
+cross,1,13,24,tors CD11-CG1-CB1-CA1 [SC1_n],tors CD21-CG1-CB1-CA1 [SC3_n],$\chi_2$ CD1-CG-CB-CA,CD2-CG-CB-CA,SC1$_n$ / SC3$_n$
+cross,2,49,60,tors CD12-CG2-CB2-CA2 [SC1_c],tors CD22-CG2-CB2-CA2 [SC3_c],$\chi_2$ CD1-CG-CB-CA,CD2-CG-CB-CA,SC1$_c$ / SC3$_c$
+cross,3,38,47,tors C2-CA2-N2-C1 [BB_c],tors CB2-CA2-N2-C1 [SC1_c],$\varphi_2$ C-CA-N-C,CB-CA-N-C,BB$_c$ / SC1$_c$
+cross,4,5,36,tors O1-C1-CA1-N1 [BB_n],tors N2-C1-CA1-N1 [BB_c],$\psi_1$ O-C-CA-N,N-C-CA-N,BB$_n$ / BB$_c$
+cross,5,12,24,tors CG1-CB1-CA1-N1 [SC1_n],tors CD21-CG1-CB1-CA1 [SC3_n],$\chi_1$ CG-CB-CA-N,CD2-CG-CB-CA,SC1$_n$ / SC3$_n$
+cross,6,54,61,tors CE12-CD12-CG2-CB2 [SC2_c],tors CE22-CD22-CG2-CB2 [SC3_c],ring CE1-CD1-CG-CB,CE2-CD2-CG-CB,SC2$_c$ / SC3$_c$
+cross,7,18,25,tors CE11-CD11-CG1-CB1 [SC2_n],tors CE21-CD21-CG1-CB1 [SC3_n],ring CE1-CD1-CG-CB,CE2-CD2-CG-CB,SC2$_n$ / SC3$_n$
+cross,8,8,20,angl CD11-CG1-CB1 [SC1_n],angl CD21-CG1-CB1 [SC3_n],angle CD1-CG-CB,CD2-CG-CB,SC1$_n$ / SC3$_n$
+cross,9,39,48,tors O2-C2-CA2-N2 [BB_c],tors CG2-CB2-CA2-N2 [SC1_c],$\psi_2$ O-C-CA-N,$\chi_1$ CG-CB-CA-N,BB$_c$ / SC1$_c$
+cross,10,43,56,angl CD12-CG2-CB2 [SC1_c],angl CD22-CG2-CB2 [SC3_c],angle CD1-CG-CB,CD2-CG-CB,SC1$_c$ / SC3$_c$
+cross,11,40,48,tors OXT2-C2-CA2-N2 [BB_c],tors CG2-CB2-CA2-N2 [SC1_c],OXT-C-CA-N,$\chi_1$ CG-CB-CA-N,BB$_c$ / SC1$_c$
+cross,12,48,60,tors CG2-CB2-CA2-N2 [SC1_c],tors CD22-CG2-CB2-CA2 [SC3_c],$\chi_1$ CG-CB-CA-N,$\chi_2$ CD2-CG-CB-CA,SC1$_c$ / SC3$_c$
+cross,13,1,26,angl O1-C1-CA1 [BB_n],angl N2-C1-CA1 [BB_c],angle O-C-CA,N-C-CA,BB$_n$ / BB$_c$
+cross,14,12,36,tors CG1-CB1-CA1-N1 [SC1_n],tors N2-C1-CA1-N1 [BB_c],$\chi_1$ CG-CB-CA-N,N-C-CA-N,SC1$_n$ / BB$_c$
+cross,15,5,12,tors O1-C1-CA1-N1 [BB_n],tors CG1-CB1-CA1-N1 [SC1_n],$\psi_1$ O-C-CA-N,$\chi_1$ CG-CB-CA-N,BB$_n$ / SC1$_n$
+cross,16,38,48,tors C2-CA2-N2-C1 [BB_c],tors CG2-CB2-CA2-N2 [SC1_c],$\varphi_2$ C-CA-N-C,$\chi_1$ CG-CB-CA-N,BB$_c$ / SC1$_c$
