@@ -98,13 +98,68 @@ BEADS = ("BB_n", "SC1_n", "SC2_n", "SC3_n", "BB_c", "SC1_c", "SC2_c", "SC3_c")
 PDB = {b: f"multi_model_output_{b.replace('_', '').lower()}.pdb" for b in BEADS}
 
 
-def load_shards():
-    parts = [np.load(f) for f in sorted(SHARDS.glob("shard*.npz"))]
-    cat = {k: np.concatenate([p[k] for p in parts]) for k in
-           ("bead", "frame", "X", "U", "Urest", "U0", "shift0", "frozen_dev")}
-    assert all(int(p["every"]) == int(parts[0]["every"]) and int(p["settle"]) == int(parts[0]["settle"])
-               for p in parts)
-    return cat
+def load_shards(shards_dir):
+    """Load and combine restrained MD trajectories."""
+
+    files = sorted(Path(shards_dir).glob("shard*.npz"))
+
+    if not files:
+        raise FileNotFoundError(
+            f"No MD shards found in {shards_dir}"
+        )
+
+    keys = (
+        "bead", "frame", "X", "U", "Urest",
+        "U0", "shift0", "frozen_dev"
+    )
+
+    arrays = {key: [] for key in keys}
+    settings = set()
+
+    for file in files:
+        with np.load(file) as z:
+            settings.add((
+                int(z["settle"]),
+                int(z["every"]),
+                int(z["nsamp"])
+            ))
+
+            for key in keys:
+                arrays[key].append(z[key])
+
+    if len(settings) != 1:
+        raise ValueError("Inconsistent MD sampling parameters")
+
+    data = {
+        key: np.concatenate(values)
+        for key, values in arrays.items()
+    }
+
+    beads = (
+        "BB_n", "SC1_n", "SC2_n", "SC3_n",
+        "BB_c", "SC1_c", "SC2_c", "SC3_c"
+    )
+
+    expected = {
+        (bead, frame)
+        for bead in beads
+        for frame in range(0, 10000, 200)
+    }
+
+    observed = list(zip(data["bead"], data["frame"]))
+
+    if len(observed) != len(expected) or set(observed) != expected:
+        raise ValueError("Incomplete or duplicated bead-frame combinations")
+
+    if not np.isfinite(data["X"]).all():
+        raise ValueError("Non-finite MD coordinates")
+
+    print(f"MD input directory: {shards_dir}")
+    print(f"MD shards: {len(files)}")
+    print(f"Bead-frame combinations: {len(observed)}")
+    print(f"Samples per configuration: {data['X'].shape[1]}")
+
+    return data
 
 
 def boot_ratio_block(dec, md_, kind):
@@ -155,7 +210,22 @@ def conv(o):
 
 
 def main():
-    S = load_shards()
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Calculate intrinsic atomic fluctuations."
+    )
+
+    parser.add_argument(
+        "--shards-dir",
+        type=Path,
+        default=DATA / "md" / "ideal_decoder_restrained_10k",
+        help="Directory containing restrained MD shards"
+    )
+
+    args = parser.parse_args()
+
+    S = load_shards(args.shards_dir)
     bead, frame = S["bead"], S["frame"]
     NS = S["X"].shape[1]
     uni = mda.Universe(str(PDB_FILE), str(FIG3 / "ref_stride5_10k.nc"))
