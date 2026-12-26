@@ -316,3 +316,103 @@ def coordinate_matrix(X, coordinates):
         )
         for c in coordinates
     ])
+
+
+def decoder_coordinates():
+    """Internal BAT coordinates in decoder output order."""
+    import pickle
+    from openmm import app as mmapp
+
+    top = mmapp.PDBFile(
+        str(DATA / "topology/FF_emin.pdb")
+    ).topology
+
+    atoms = [
+        (
+            "H1" if a.residue.index == 0 and a.name == "H"
+            else a.name,
+            a.residue.index + 1,
+        )
+        for a in top.atoms()
+    ]
+
+    index = {a: i for i, a in enumerate(atoms)}
+    rows = []
+
+    def is_h(atom):
+        element = getattr(atom, "element", None)
+        if element is not None and str(element).strip():
+            return str(element).strip() == "H"
+        return atom.name.startswith("H")
+
+    for bead_idx, bead in enumerate(BEADS):
+
+        path = DATA / "models/june9_26" / f"{bead}_bat_object.pkl"
+
+        with path.open("rb") as f:
+            bat = pickle.load(f)
+
+        root = tuple(
+            (a.name, int(a.resid)) for a in bat._root.atoms
+        )
+
+        tors = [
+            tuple((a.name, int(a.resid)) for a in t.atoms)
+            for t in bat._torsions
+        ]
+
+        prim = list(bat._primary_torsion_indices)
+        hflag = [is_h(a) for a in bat._ag1.atoms]
+
+        dofs = []
+
+        if bead == "BB_n":
+            dofs.extend([
+                ("bond", root[:2], None),
+                ("bond", root[1:], None),
+                ("angle", root, None),
+            ])
+
+        for i, t in enumerate(tors):
+            if not hflag[i]:
+                dofs.append(("bond", t[:2], None))
+
+        for t in tors:
+            dofs.append(("angle", t[:3], None))
+
+        for i, t in enumerate(tors):
+            primary = tors[prim[i]] if prim[i] != i else None
+            dofs.append(("torsion", t, primary))
+
+        offset = 6 if bead == "BB_n" else 0
+        rootset = set(root) if bead != "BB_n" else set()
+        resid = 1 if bead.endswith("_n") else 2
+
+        for col, (kind, group, primary) in enumerate(dofs, offset):
+
+            name = ("Δ" if primary is not None else "") + "–".join(
+                f"{n}{r}" for n, r in group
+            )
+
+            rows.append(dict(
+                bead=bead,
+                decoder=DECODER[bead],
+                bead_idx=bead_idx,
+                resid=resid,
+                col=col,
+                kind=kind,
+                name=name,
+                id=f"{bead}:{name}",
+                atoms=[index[a] for a in group],
+                prim_atoms=(
+                    [index[a] for a in primary]
+                    if primary is not None else None
+                ),
+                circular=kind == "torsion",
+                delta=primary is not None,
+                heavy=not group[0][0].startswith("H"),
+                cls="linking" if rootset.intersection(group)
+                    else "internal",
+            ))
+
+    return rows

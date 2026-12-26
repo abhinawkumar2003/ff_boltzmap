@@ -140,3 +140,30 @@ def verdict_printed(v4, m3, sd3):
     if v4 > m3 + Z * sd3:
         return "over"
     return "ok"
+
+
+def pairwise_matrices(F, circular, workers=4):
+    """Compute symmetric pairwise KSG matrices in nats."""
+    d = len(circular)
+    pairs = list(zip(*np.triu_indices(d, 1)))
+
+    prepared = prepare_all(F, circular, workers)
+    results = {}
+
+    with make_pool(prepared, workers) as pool:
+        for key in F:
+            tasks = [
+                (key, int(i), int(j), None, None)
+                for i, j in pairs
+            ]
+
+            values = pmap(pool, _mi, tasks, workers)
+
+            M = np.full((d, d), np.nan)
+
+            for (i, j), value in zip(pairs, values):
+                M[i, j] = M[j, i] = value
+
+            results[key] = M
+
+    return results
