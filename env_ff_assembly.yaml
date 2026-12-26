@@ -4,9 +4,10 @@ channels:
   - conda-forge
 
 dependencies:
-  - python<=3.11
+  - python=3.11
   - numpy=1.26.4
   - scipy
+  - pandas
   - matplotlib
   - netcdf4
   - jupyter
