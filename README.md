@@ -146,11 +146,3 @@ Earlier development code that the manuscript workflow does not use is kept in
 > Kumar, A.; Paschall, S. D.; Monroe, J. I. BoltzMap: Probabilistic Backmapping
 > of Coarse-Grained Peptides with Normalizing Flows. *ChemRxiv* **2026**.
 > https://doi.org/10.26434/chemrxiv.15014229/v1
-
-## License and contact
-
-A license will be added before the repository is made public.
-
-Questions: Abhinaw Kumar (abhinawk@uark.edu) or Jacob I. Monroe
-(jacob.monroe@uark.edu), Ralph E. Martin Department of Chemical Engineering,
-University of Arkansas.
