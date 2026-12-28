@@ -4,9 +4,10 @@ channels:
   - conda-forge
 
 dependencies:
-  - python<=3.11
-  - numpy
+  - python=3.11
+  - numpy=1.26.4
   - scipy
+  - pandas
   - matplotlib
   - netcdf4
   - jupyter
@@ -15,13 +16,14 @@ dependencies:
   - ipywidgets=7
   - nglview
   - parmed
-  - mdanalysis
+  - mdanalysis=2.4.3
   - mdtraj
   - mbuild
   - pdbfixer
   - openmm
   - pip
   - pip:
-      - tensorflow<=2.15
-      - tensorflow-probability<=0.23
-      - geometric-algebra-attention
+      - tensorflow==2.15.0
+      - tensorflow-probability==0.23.0
+      - geometric-algebra-attention==0.5.1
+      - git+https://git.uark.edu/jm217/vae-mol-sim.git@01caef5e48525c93496062b5ca340b9abf00bf54
